@@ -13,6 +13,8 @@ Render [semantic logs](https://github.com/koriym/Koriym.SemanticLogger) as a rea
 vendor/bin/stree debug.json
 vendor/bin/stree --full debug.json
 vendor/bin/stree --threshold=10ms slow.json
+vendor/bin/stree -L 2 --charset=ascii debug.json
+cat debug.json | vendor/bin/stree
 vendor/bin/stree --snapshot --full debug.json
 vendor/bin/stree --snapshot --schema-dir=schemas debug.json
 vendor/bin/stree --json debug.json
@@ -23,11 +25,15 @@ vendor/bin/stree --json debug.json
 | `--threshold=T` | `-t` | Show only the nodes that took at least `T` (`10ms`, `0.5s`), with their ancestors |
 | `--lines=N` | `-l` | Lines shown of a multi-line value in `--full` (default `5`, `0` means no limit) |
 | `--full` | `-f` | Show the full tree with all context keys as leaves |
+| `--level=N` | `-L` | Show `N` levels, top-level nodes being level 1; the children below the last level are folded into `... (+N children)` (default `0`, all levels) |
+| `--charset=CS` | | Branch glyphs: `unicode` (default, `├──`) or `ascii` (`+--`, `\--`, `\|`) |
 | `--values` | `-V` | Let registered formatters show values instead of only keys |
 | `--snapshot` | | Omit per-run values (execution times, close profiles) for snapshot tests; cannot be combined with `--threshold` or `--json` |
 | `--schema-dir=DIR` | | With `--snapshot`, render the values the context schemas in `DIR` mark `"x-volatile": true` as `[volatile]` |
 | `--json` | | Pretty-print raw JSON |
 | `--help` | `-h` | Display help |
+
+Give `-` as the file, or no file with piped input, to read the log from standard input.
 
 `--threshold` compares a node's time in seconds: the first numeric value among `executionTime`, `responseTime`, `duration`, `processingTime` and `connectionTime`, in that order, in the context of the open, event or orphan close. A node with none of them counts as `0`. The close context and `close.profile.wallTime` are not read.
 

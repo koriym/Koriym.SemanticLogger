@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `TopLevelAwareInterface::isTopLevel()` tells whether any operation is open; `SemanticLogger` and `DevSemanticLogger` implement it, so callers can drop their own depth counter.
 - `LogJson::isEmpty()` tells whether a flushed log recorded anything, and `LogJson::empty()` builds a log without records for your own `flush()` implementation.
+- stree's `-L N` / `--level=N` (`RenderConfig::$maxDepth`) shows `N` levels and folds deeper children into `... (+N children)`.
+- stree's `--charset=ascii` (`RenderConfig::$charset`) draws branches as `+--`, `\--` and `|`.
+- stree reads the log from standard input when given `-`, or no file with piped input.
 
 ### Changed
 - **BREAKING** — `SemanticLogValidator::validate()` prints nothing and returns a `ValidationResult` (`violations`, `diagnostics`, `warnings`, `isValid()`); it no longer takes `$failOnDiagnostics` or throws on a validation failure. Check `$result->isValid()`, and `$result->diagnostics === []` where you passed `$failOnDiagnostics`. The `validate-semantic-log.php` command keeps its options and exit codes, and no longer lists each context that validated.

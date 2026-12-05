@@ -27,6 +27,9 @@ require_once $autoload;
 use Koriym\SemanticLogger\Stree\FormatterRegistry;
 use Koriym\SemanticLogger\Stree\StreeCommand;
 
-$command = new StreeCommand(FormatterRegistry::fromInstalledPackages(dirname($autoload) . '/composer/installed.json'));
+$command = new StreeCommand(
+    FormatterRegistry::fromInstalledPackages(dirname($autoload) . '/composer/installed.json'),
+    stream_isatty(STDIN) ? null : STDIN,
+);
 $exitCode = $command($argv);
 exit($exitCode);

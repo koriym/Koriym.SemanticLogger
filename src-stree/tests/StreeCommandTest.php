@@ -14,10 +14,13 @@ use function escapeshellarg;
 use function exec;
 use function file_exists;
 use function file_put_contents;
+use function fopen;
+use function fwrite;
 use function implode;
 use function json_encode;
 use function ob_get_clean;
 use function ob_start;
+use function rewind;
 use function sys_get_temp_dir;
 use function tempnam;
 use function unlink;
@@ -542,5 +545,88 @@ final class StreeCommandTest extends TestCase
 
         $this->assertSame(0, $exitCode);
         $this->assertStringContainsString('requestId: [volatile]', $output);
+    }
+
+    /** @return resource */
+    private static function stdin(string $content)
+    {
+        $stream = fopen('php://memory', 'r+');
+        self::assertIsResource($stream);
+        fwrite($stream, $content);
+        rewind($stream);
+
+        return $stream;
+    }
+
+    /** @return array{int, string} */
+    private static function runWithStdin(string $content, string ...$args): array
+    {
+        ob_start();
+        $exitCode = (new StreeCommand(new FormatterRegistry(), self::stdin($content)))->__invoke(['stree', ...$args]);
+
+        return [$exitCode, ob_get_clean() ?: ''];
+    }
+
+    public function testPipedStdinIsReadWithoutAFileArgument(): void
+    {
+        [$exitCode, $output] = self::runWithStdin(json_encode(['log' => [self::simpleOpen(['k' => 'v'])]], JSON_THROW_ON_ERROR));
+
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('test k=v', $output);
+    }
+
+    public function testDashReadsStdin(): void
+    {
+        [$exitCode, $output] = self::runWithStdin(json_encode(['log' => [self::simpleOpen(['k' => 'v'])]], JSON_THROW_ON_ERROR), '--json', '-');
+
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('"k": "v"', $output);
+    }
+
+    public function testEmptyOrInvalidStdinIsAnError(): void
+    {
+        $this->assertSame(1, self::runWithStdin('')[0]);
+        $this->assertSame(1, self::runWithStdin('{', '-')[0]);
+    }
+
+    public function testDashWithoutPipedStdinIsAnError(): void
+    {
+        $this->assertSame(1, (new StreeCommand())->__invoke(['stree', '-']));
+    }
+
+    public function testCharsetOption(): void
+    {
+        $json = json_encode(['log' => [self::simpleOpen(['k' => 'v'])]], JSON_THROW_ON_ERROR);
+
+        [$exitCode, $output] = self::runWithStdin($json, '--charset=ascii');
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('\-- close', $output);
+
+        [$exitCode, $output] = self::runWithStdin($json, '--charset', 'unicode');
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('└── close', $output);
+
+        $this->assertSame(1, self::runWithStdin($json, '--charset=box')[0]);
+        $this->assertSame(1, self::runWithStdin($json, '--charset')[0]);
+    }
+
+    public function testLevelOption(): void
+    {
+        $open = self::simpleOpen([]);
+        $open['log'] = [self::simpleOpen(['k' => 'v'])];
+        $json = json_encode(['log' => [$open]], JSON_THROW_ON_ERROR);
+
+        [$exitCode, $output] = self::runWithStdin($json, '-L', '1');
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('├── ... (+1 child)', $output);
+
+        [$exitCode, $output] = self::runWithStdin($json, '--level=2');
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('test k=v', $output);
+
+        $this->assertSame(1, self::runWithStdin($json, '--level', 'abc')[0]);
+        $this->assertSame(1, self::runWithStdin($json, '-L', '1.9')[0]);
+        $this->assertSame(1, self::runWithStdin($json, '-L', '-1')[0]);
+        $this->assertSame(1, self::runWithStdin($json, '-L')[0]);
     }
 }
