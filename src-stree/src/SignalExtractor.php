@@ -72,17 +72,15 @@ final class SignalExtractor
                 continue;
             }
 
-            if (! $this->isMeaningfulScalar($value) && ! $this->isMeaningfulArray($value)) {
-                continue;
-            }
-
             if (count($signals) >= self::MAX_SIGNALS) {
-                $remaining++;
+                if ($this->isMeaningfulScalar($value) || $this->isMeaningfulArray($value)) {
+                    $remaining++;
+                }
 
                 continue;
             }
 
-            $formatted = $this->formatValue($value);
+            $formatted = $this->formatMeaningful($value);
             if ($formatted === null) {
                 continue;
             }
@@ -145,11 +143,7 @@ final class SignalExtractor
             return null;
         }
 
-        if (! $this->isMeaningfulScalar($value) && ! $this->isMeaningfulArray($value)) {
-            return null;
-        }
-
-        $formatted = $this->formatValue($value);
+        $formatted = $this->formatMeaningful($value);
         if ($formatted === null) {
             return null;
         }
@@ -355,6 +349,16 @@ final class SignalExtractor
         }
 
         return $value !== [];
+    }
+
+    /** The compact form of a value worth a signal; null for null, '', zero, an empty array or an object. */
+    private function formatMeaningful(mixed $value): string|null
+    {
+        if (! $this->isMeaningfulScalar($value) && ! $this->isMeaningfulArray($value)) {
+            return null;
+        }
+
+        return $this->formatValue($value);
     }
 
     /**

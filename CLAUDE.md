@@ -96,7 +96,7 @@ koriym/semantic-logger is a type-safe structured logging library with JSON schem
 
 **Public surface**
 - Public: `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator`, `ValidationResult`
-- Everything else in `src/` is `@internal`, including `LogJson::__construct` and `LogJson::$records`; read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`
+- Everything else in `src/` is `@internal`, including `LogJson::__construct`; `LogJson::$records` is private, so read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`
 
 **Stree command** (`src-stree/` monorepo subpackage: `src-stree/src/`, `src-stree/bin/stree`, `src-stree/tests/`)
 - Tree-shaped renderer for semantic logs; `StreeCommand` is the entry point

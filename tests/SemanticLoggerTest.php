@@ -144,23 +144,20 @@ final class SemanticLoggerTest extends TestCase
         $this->assertSame('e2', $this->messageOf($children[2]));
     }
 
-    public function testFlushRecordsKeepClosesInterleavedAtRecordPosition(): void
+    public function testFlushKeepsRecordOrderAroundAClose(): void
     {
-        // Regression: closes sit in the record list at the position they were
-        // recorded, not collected into a separate list.
         $a = $this->logger->open(new FakeContext('A', 1));
         $this->logger->event(new FakeContext('e1', 2));
         $this->logger->close(new FakeContext('A done', 3), $a);
         $this->logger->event(new FakeContext('e2', 4));
 
-        $records = $this->logger->flush()->records;
+        $log = $this->logger->flush()->toArray()['log'];
 
-        $this->assertCount(4, $records);
-        $this->assertInstanceOf(OpenEntry::class, $records[0]);
-        $this->assertInstanceOf(EventEntry::class, $records[1]);
-        $this->assertInstanceOf(CloseEntry::class, $records[2]);
-        $this->assertInstanceOf(EventEntry::class, $records[3]);
-        $this->assertSame($a, $records[2]->openId);
+        $this->assertCount(2, $log);
+        $this->assertSame($a, $log[0]['id']);
+        $this->assertSame([['message' => 'e1', 'value' => 2]], array_column($log[0]['log'] ?? [], 'context'));
+        $this->assertSame('A done', $log[0]['close']['context']['message'] ?? null);
+        $this->assertSame('e2', $log[1]['context']['message'] ?? null);
     }
 
     public function testNestedOpen(): void

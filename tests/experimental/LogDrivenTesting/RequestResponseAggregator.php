@@ -7,14 +7,16 @@ namespace Koriym\SemanticLogger\Experimental\LogDrivenTesting;
 use Koriym\SemanticLogger\CloseEntry;
 use Koriym\SemanticLogger\LogJson;
 use Koriym\SemanticLogger\OpenEntry;
+use Koriym\SemanticLogger\Types;
 
-use function array_filter;
 use function str_ends_with;
 use function strlen;
 use function substr;
 
 /**
  * Aggregates the recorded opens and closes into flat request/response pairs
+ *
+ * @psalm-import-type PublicRecord from Types
  */
 final class RequestResponseAggregator
 {
@@ -25,8 +27,9 @@ final class RequestResponseAggregator
      */
     public function aggregate(LogJson $logJson): array
     {
-        $opens = array_filter($logJson->records, static fn ($record): bool => $record instanceof OpenEntry);
-        $closes = array_filter($logJson->records, static fn ($record): bool => $record instanceof CloseEntry);
+        $opens = [];
+        $closes = [];
+        $this->collect($logJson->toArray()['log'], $opens, $closes);
 
         $pairs = [];
         foreach ($opens as $open) {
@@ -39,6 +42,42 @@ final class RequestResponseAggregator
         }
 
         return $pairs;
+    }
+
+    /**
+     * Opens in the order they were opened, closes in the order their intervals ended.
+     *
+     * @param list<PublicRecord> $records
+     * @param list<OpenEntry>    $opens
+     * @param list<CloseEntry>   $closes
+     *
+     * @param-out list<OpenEntry>  $opens
+     * @param-out list<CloseEntry> $closes
+     */
+    private function collect(array $records, array &$opens, array &$closes): void
+    {
+        foreach ($records as $record) {
+            if (isset($record['openId'])) {
+                $closes[] = new CloseEntry($record['id'], $record['type'], $record['schemaUrl'], $record['context'], $record['openId']);
+
+                continue;
+            }
+
+            if (! isset($record['close']) && ! isset($record['log'])) {
+                continue;
+            }
+
+            $opens[] = new OpenEntry($record['id'], $record['type'], $record['schemaUrl'], $record['context']);
+            /** @var list<PublicRecord> $children */
+            $children = $record['log'] ?? [];
+            $this->collect($children, $opens, $closes);
+            if (! isset($record['close'])) {
+                continue;
+            }
+
+            $close = $record['close'];
+            $closes[] = new CloseEntry($close['id'], $close['type'], $close['schemaUrl'], $close['context'], $record['id']);
+        }
     }
 
     /**

@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **BREAKING** — `SemanticLogValidator::validate()` prints nothing and returns a `ValidationResult` (`violations`, `diagnostics`, `warnings`, `isValid()`); it no longer takes `$failOnDiagnostics` or throws on a validation failure. Check `$result->isValid()`, and `$result->diagnostics === []` where you passed `$failOnDiagnostics`. The `validate-semantic-log.php` command keeps its options and exit codes, and no longer lists each context that validated.
-- **BREAKING** — Everything in `src/` except `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator` and `ValidationResult` is `@internal`, as are `LogJson::__construct` and `LogJson::$records`. Read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`.
+- **BREAKING** — Everything in `src/` except `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator` and `ValidationResult` is `@internal`, as is `LogJson::__construct`.
+- **BREAKING** — `LogJson::$records` is `private`. Read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`.
 - `DevSemanticLogger` profiles the first 1000 operations of a session; later ones are logged without a `profile`.
-- **BREAKING** — `LogJson::jsonSerialize()` returns every `context` as a `stdClass`, so a context with numeric keys is encoded as a JSON object; only an empty context was one before. To inspect a log as PHP arrays (`is_array($context)`), use `LogJson::toArray()`.
 - **BREAKING** — stree's `TreeNode` is immutable: its properties are `readonly`, and children, close and `status` are set by the constructor. A formatter that only reads the node needs no change.
 - **BREAKING** — In `src-stree/`, `StreeCommand`, `LogDataParser`, `SignalExtractor`, the exceptions that extend `Exception\RuntimeException` and `FormatterRegistry::get()` are `@internal`. The public types are `TreeRenderer`, `RenderConfig`, `FormatterRegistry`, `NodeFormatterInterface`, `TreeNode` and `Exception\RuntimeException`.
 - **BREAKING** — stree renders every node type the same way. The built-in forms of `becoming_open`, `being_open` and `being_final_open` are gone; to render a type's open line in its own form, declare a formatter under `extra.stree.formatters`. A close line shows `final` beside `exit` like any other key, and no formatter replaces a close line.
@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** — `PhpProfile::getTotalWallTime()`, `PhpProfile::capture()`, `PhpProfile::$backtrace` and the `$backtraceLimit` parameter of `PhpProfile::stop()`.
 
 ### Fixed
-- A context whose keys are all numeric (`{"0": …}`) is encoded as a JSON object by `json_encode($log)`; it came out as a list.
+- A context keyed `0..n-1` (`{"0": …, "1": …}`) is encoded as a JSON object by `json_encode($log)`; it came out as a list.
 - Changing an object inside the array returned by `LogJson::toArray()` no longer changes the log.
 - A context whose `jsonSerialize()` flushes the logger no longer makes `close()` throw `RuntimeException`.
 - `DevSemanticLogger` tracks at most 1000 operations per session, so operations that are opened and never closed no longer accumulate in it without limit (#56).

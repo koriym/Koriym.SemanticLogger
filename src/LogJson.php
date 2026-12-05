@@ -7,11 +7,13 @@ namespace Koriym\SemanticLogger;
 use JsonSerializable;
 use Override;
 
+use function array_is_list;
 use function array_map;
 use function is_array;
 
 /**
  * @psalm-import-type LogRecordList from Types
+ * @psalm-import-type OperationProfilesById from Types
  * @psalm-import-type LogSessionArray from Types
  * @psalm-import-type SchemaLinks from Types
  */
@@ -25,8 +27,7 @@ final class LogJson implements JsonSerializable
      */
     public function __construct(
         public readonly string $schemaUrl,
-        /** @internal Read the log through isEmpty(), toArray(), jsonSerialize() or render(). */
-        public readonly array $records,
+        private readonly array $records,
         public readonly array $links = [],
     ) {
     }
@@ -47,10 +48,28 @@ final class LogJson implements JsonSerializable
     }
 
     /**
+     * The same log with each profile attached to the close of the open it is keyed by.
+     *
+     * @param OperationProfilesById $profiles
+     *
+     * @internal
+     */
+    public function withProfiles(array $profiles): self
+    {
+        $records = [];
+        foreach ($this->records as $record) {
+            $profile = $record instanceof CloseEntry ? $profiles[$record->openId] ?? null : null;
+            $records[] = $record instanceof CloseEntry && $profile !== null ? $record->withProfile($profile) : $record;
+        }
+
+        return new self($this->schemaUrl, $records, $this->links);
+    }
+
+    /**
      * The JSON document. Same as toArray(), except that a context (and a
-     * diagnostic's `discardedContext`) is always a JSON object: as a PHP array
-     * an empty or numeric-keyed context would encode as a list, which the
-     * envelope schema rejects.
+     * diagnostic's `discardedContext`) that json_encode() would write as a
+     * list, which the envelope schema rejects, is a stdClass: an empty one, or
+     * one keyed 0..n-1. Every other context stays an array.
      *
      * @return array<string, mixed>
      */
@@ -101,10 +120,10 @@ final class LogJson implements JsonSerializable
         if (isset($record['context']) && is_array($record['context'])) {
             $context = $record['context'];
             if (($record['type'] ?? null) === CoreSchema::DIAGNOSTIC_TYPE && isset($context['discardedContext']) && is_array($context['discardedContext'])) {
-                $context['discardedContext'] = (object) $context['discardedContext'];
+                $context['discardedContext'] = $this->objectIfList($context['discardedContext']);
             }
 
-            $record['context'] = (object) $context;
+            $record['context'] = $this->objectIfList($context);
         }
 
         if (isset($record['close']) && is_array($record['close'])) {
@@ -119,5 +138,15 @@ final class LogJson implements JsonSerializable
         }
 
         return $record;
+    }
+
+    /**
+     * @param array<array-key, mixed> $context
+     *
+     * @return array<array-key, mixed>|object
+     */
+    private function objectIfList(array $context): array|object
+    {
+        return array_is_list($context) ? (object) $context : $context;
     }
 }

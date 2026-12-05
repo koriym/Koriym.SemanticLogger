@@ -394,15 +394,18 @@ final class SemanticLogValidator
 
         $filename = basename($canonicalUrl);
         $schemaFile = dirname(__DIR__) . '/docs/schemas/' . $filename;
+        // @codeCoverageIgnoreStart
         if (! file_exists($schemaFile)) {
             $violations[] = "{$kind} {$path}: bundled core schema not found: {$filename}";
 
             return;
         }
 
+        // @codeCoverageIgnoreEnd
+
         $schema = $schemaResolver->loadSchema($schemaFile, $kind, $path, $violations);
         if ($schema === null) {
-            return;
+            return; // @codeCoverageIgnore
         }
 
         $context = $entry->context ?? null;
@@ -423,14 +426,8 @@ final class SemanticLogValidator
      */
     private function validateSingleContext(object $contextData, string $schemaUrl, string $schemaDir, string $kind, string $path, array &$violations, SchemaResolver $schemaResolver): void
     {
-        if (! property_exists($contextData, 'type') || ! property_exists($contextData, 'context')) {
-            $violations[] = "{$kind} {$path}: invalid context structure";
-
-            return;
-        }
-
-        $type = $contextData->type;
-        $context = $contextData->context;
+        $type = $contextData->type ?? null;
+        $context = $contextData->context ?? null;
 
         if (! is_string($type) || ! is_object($context)) {
             $violations[] = "{$kind} {$path}: invalid context structure";
@@ -479,7 +476,7 @@ final class SemanticLogValidator
     {
         foreach ($validator->getErrors() as $error) {
             if (! is_array($error)) {
-                continue;
+                continue; // @codeCoverageIgnore
             }
 
             $property = isset($error['property']) && is_string($error['property']) ? $error['property'] : '';
@@ -497,12 +494,12 @@ final class SemanticLogValidator
     {
         $schemaFile = dirname(__DIR__) . '/docs/schemas/semantic-log.json';
         if (! file_exists($schemaFile)) {
-            throw new RuntimeException("Bundled semantic-log schema not found: {$schemaFile}");
+            throw new RuntimeException("Bundled semantic-log schema not found: {$schemaFile}"); // @codeCoverageIgnore
         }
 
         $schema = $schemaResolver->loadSchema($schemaFile, 'root', 'root', $violations);
         if ($schema === null) {
-            return;
+            return; // @codeCoverageIgnore
         }
 
         $validator = new Validator();
@@ -514,7 +511,7 @@ final class SemanticLogValidator
 
         foreach ($validator->getErrors() as $error) {
             if (! is_array($error)) {
-                continue;
+                continue; // @codeCoverageIgnore
             }
 
             $property = isset($error['property']) && is_string($error['property']) ? $error['property'] : '';

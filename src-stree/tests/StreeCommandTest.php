@@ -511,4 +511,36 @@ final class StreeCommandTest extends TestCase
         $this->assertSame(1, $exitCode);
         $this->assertStringStartsWith('Error: ' . $exception, implode("\n", $output));
     }
+
+    public function testLinesAssignmentForm(): void
+    {
+        $this->tempFile = tempnam(sys_get_temp_dir(), 'stree_test_');
+        file_put_contents($this->tempFile, json_encode(['log' => [self::simpleOpen(['note' => "a\nb"])]], JSON_THROW_ON_ERROR));
+        $command = new StreeCommand();
+
+        ob_start();
+        $exitCode = $command->__invoke(['stree', '--full', '--lines=2', $this->tempFile]);
+        $output = ob_get_clean() ?: '';
+
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('note: a', $output);
+        $this->assertSame(1, $command->__invoke(['stree', '--lines=-1', $this->tempFile]));
+        $this->assertSame(1, $command->__invoke(['stree', '-l', 'abc', $this->tempFile]));
+        $this->assertSame(1, $command->__invoke(['stree', '--snapshot', $this->tempFile, '--schema-dir']));
+    }
+
+    public function testSchemaDirAssignmentFormMasksVolatileValues(): void
+    {
+        $open = self::simpleOpen(['requestId' => 'req_a1']);
+        $open['schemaUrl'] = 'request.json';
+        $this->tempFile = tempnam(sys_get_temp_dir(), 'stree_test_');
+        file_put_contents($this->tempFile, json_encode(['log' => [$open]], JSON_THROW_ON_ERROR));
+
+        ob_start();
+        $exitCode = (new StreeCommand())->__invoke(['stree', '--snapshot', '--full', '--schema-dir=' . __DIR__ . '/Fake/schemas', $this->tempFile]);
+        $output = ob_get_clean() ?: '';
+
+        $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('requestId: [volatile]', $output);
+    }
 }
