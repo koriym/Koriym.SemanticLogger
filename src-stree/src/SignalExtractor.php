@@ -72,14 +72,16 @@ final class SignalExtractor
                 continue;
             }
 
-            $formatted = $this->formatMeaningful($value);
-            if ($formatted === null) {
+            if (count($signals) >= self::MAX_SIGNALS) {
+                if ($this->isMeaningfulScalar($value) || $this->isMeaningfulArray($value)) {
+                    $remaining++;
+                }
+
                 continue;
             }
 
-            if (count($signals) >= self::MAX_SIGNALS) {
-                $remaining++;
-
+            $formatted = $this->formatMeaningful($value);
+            if ($formatted === null) {
                 continue;
             }
 
