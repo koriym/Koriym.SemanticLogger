@@ -20,14 +20,16 @@ vendor/bin/stree --json debug.json
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--threshold=T` | `-t` | Time threshold filter such as `10ms` or `0.5s` |
-| `--lines=N` | `-l` | Maximum lines for multi-line data (`0` means no limit) |
+| `--threshold=T` | `-t` | Show only the nodes that took at least `T` (`10ms`, `0.5s`), with their ancestors |
+| `--lines=N` | `-l` | Lines shown of a multi-line value in `--full` (default `5`, `0` means no limit) |
 | `--full` | `-f` | Show the full tree with all context keys as leaves |
 | `--values` | `-V` | Let registered formatters show values instead of only keys |
 | `--snapshot` | | Omit per-run values (execution times, close profiles) for snapshot tests; cannot be combined with `--threshold` or `--json` |
 | `--schema-dir=DIR` | | With `--snapshot`, render the values the context schemas in `DIR` mark `"x-volatile": true` as `[volatile]` |
 | `--json` | | Pretty-print raw JSON |
 | `--help` | `-h` | Display help |
+
+`--threshold` compares a node's time in seconds: the first numeric value among `executionTime`, `responseTime`, `duration`, `processingTime` and `connectionTime`, in that order, in the context of the open, event or orphan close. A node with none of them counts as `0`. The close context and `close.profile.wallTime` are not read.
 
 ## Output
 
@@ -70,7 +72,7 @@ A package renders its own node types by declaring formatters in its `composer.js
 ```
 
 The class implements `NodeFormatterInterface`, takes no constructor arguments, and returns the node's
-line; stree appends the status (`: unclosed`) and the `[event]` marker, and renders the children and the
+line from the read-only `TreeNode` it is given (`type`, `context`, `children`, `closeType`, `closeContext`, `status`, …); stree appends the status (`: unclosed`) and the `[event]` marker, and renders the children and the
 close line as usual. An entry whose class is missing, does not
 implement the interface, or cannot be constructed without arguments is skipped. In process,
 `FormatterRegistry::fromInstalledPackages('vendor/composer/installed.json')` builds the same registry
@@ -110,7 +112,7 @@ echo $log->render(new TreeRenderer(new RenderConfig(true, 0.0, 5))); // full tre
 echo $log->render(new TreeRenderer(new RenderConfig(true, 0.0, 5, snapshot: true))); // full tree for a snapshot test
 ```
 
-You can also render a plain `{entries, close}` array directly, without a `LogJson`:
+You can also render a decoded log document (`{"log": [...]}`) directly, without a `LogJson`:
 
 ```php
 echo (new TreeRenderer())->renderTree($logData);
@@ -118,12 +120,15 @@ echo (new TreeRenderer())->renderTree($logData);
 
 ## Components
 
+Public API:
+
 - `TreeRenderer` — draws the tree; implements `LogRendererInterface`
-- `LogDataParser` — turns the log array into a `TreeNode` graph
-- `SignalExtractor` — domain-agnostic 1-line signal compression (`signal=value (+N more)`)
 - `RenderConfig` — rendering options (full mode, time threshold, max lines, …)
 - `FormatterRegistry` / `NodeFormatterInterface` — per-type custom value formatting
-- `TreeNode` — immutable tree node value object
+- `TreeNode` — the immutable node a formatter receives; its `status` is `'Failed'`, `'unclosed'` or `''`
+- `Exception\RuntimeException` — what `RenderConfig` and `TreeRenderer::renderTree()` throw
+
+Everything else (`StreeCommand`, `LogDataParser`, `SignalExtractor`, the exceptions that extend `RuntimeException`) is `@internal`.
 
 ## License
 

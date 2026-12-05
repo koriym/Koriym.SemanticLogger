@@ -290,16 +290,6 @@ final class SignalExtractorTest extends TestCase
         $this->assertCount(2, $parts);
     }
 
-    public function testExtractCloseDiffPrefersExitOverRedundantFinal(): void
-    {
-        $open = ['input' => 'App\\Input\\HelloInput'];
-        $close = ['exit' => 'success', 'final' => 'App\\Final\\Hello'];
-
-        $result = $this->extractor->extractCloseDiff($open, $close);
-
-        $this->assertSame('exit=success', $result);
-    }
-
     public function testHasFailureIndicatorSuccessFalse(): void
     {
         $this->assertTrue($this->extractor->hasFailureIndicator(['success' => false]));
@@ -386,5 +376,70 @@ final class SignalExtractorTest extends TestCase
         $keys = array_map(static fn ($l) => explode(':', $l)[0], $result);
         $this->assertNotContains('executionTime', $keys);
         $this->assertContains('name', $keys);
+    }
+
+    public function testExpandFullKeepsEveryLineOfAMultiLineValueByDefault(): void
+    {
+        $this->assertSame(["sql: SELECT *\nFROM users\nWHERE id = 1"], $this->extractor->expandFull(['sql' => "SELECT *\nFROM users\nWHERE id = 1"]));
+    }
+
+    public function testExpandFullCapsAMultiLineValue(): void
+    {
+        $context = ['sql' => "SELECT *\nFROM users\nWHERE id = 1", 'nested' => ['note' => "a\nb"], 'short' => 'one line'];
+
+        $this->assertSame(
+            ['sql: SELECT * ...(+2 lines)', 'nested.note: a ...(+1 lines)', 'short: one line'],
+            $this->extractor->expandFull($context, '', 1),
+        );
+        $this->assertSame("sql: SELECT *\nFROM users ...(+1 lines)", $this->extractor->expandFull($context, '', 2)[0]);
+        $this->assertSame("sql: SELECT *\nFROM users\nWHERE id = 1", $this->extractor->expandFull($context, '', 3)[0]);
+    }
+
+    public function testFormatValueKeepsAMultiLineValueOnOneLine(): void
+    {
+        $this->assertSame('SELECT * ...(+2 lines)', $this->extractor->formatValue("SELECT *\nFROM users\nWHERE id = 1"));
+    }
+
+    public function testATrailingNewlineIsNotALine(): void
+    {
+        $this->assertSame('a', $this->extractor->formatValue("a\n"));
+        $this->assertSame('a ...(+1 lines)', $this->extractor->formatValue("a\nb\n"));
+        $this->assertSame(['note: a'], $this->extractor->expandFull(['note' => "a\n"], '', 1));
+        $this->assertSame(['note: a ...(+1 lines)'], $this->extractor->expandFull(['note' => "a\nb\n"], '', 1));
+    }
+
+    public function testFormatValueShortensAClassNameOnTheFirstLineOnly(): void
+    {
+        $this->assertSame('Bar ...(+1 lines)', $this->extractor->formatValue("App\\Foo\\Bar\ntrace"));
+        $this->assertSame('thrown at ...(+1 lines)', $this->extractor->formatValue("thrown at\nApp\\Foo\\Bar"));
+    }
+
+    public function testSignalsStayOnOneLine(): void
+    {
+        $this->assertSame('tags=[x ...(+1 lines)] a=1 b=2 c=3 (+1 more)', $this->extractor->extractSignals([
+            'tags' => ["x\ny"],
+            'a' => 1,
+            'b' => 2,
+            'c' => 3,
+            'd' => 4,
+        ]));
+        $this->assertSame('tags=[x ...(+1 lines)] ok=true', $this->extractor->extractCloseDiff([], ['tags' => ["x\ny"], 'ok' => true]));
+        $this->assertSame('k ...(+1 lines)=[a ...(+1 lines)] ok=true', $this->extractor->extractSignals(["k\n2" => ["a\nb" => 1], 'ok' => true]));
+        $this->assertSame('k ...(+1 lines)=v ok=true', $this->extractor->extractCloseDiff([], ["k\n2" => 'v', 'ok' => true]));
+    }
+
+    public function testCarriageReturnsEndALine(): void
+    {
+        $this->assertSame('a ...(+2 lines)', $this->extractor->formatValue("a\r\nb\rc\r\n"));
+        $this->assertSame(["note: a\nb ...(+1 lines)"], $this->extractor->expandFull(['note' => "a\r\nb\rc"], '', 2));
+    }
+
+    public function testCloseDiffReportsAChangeTheCompactFormHides(): void
+    {
+        $this->assertSame(
+            'state=ready ...(+1 lines) (changed)',
+            $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nnew"]),
+        );
+        $this->assertSame('', $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nold"]));
     }
 }

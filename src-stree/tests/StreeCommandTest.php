@@ -212,7 +212,7 @@ final class StreeCommandTest extends TestCase
         $output = ob_get_clean() ?: '';
 
         $this->assertSame(0, $exitCode);
-        $this->assertStringNotContainsString('fast_operation', $output);
+        $this->assertSame("fast_operation [1.0ms]\n├── slow_operation [20.0ms] : unclosed\n└── close close\n", $output);
     }
 
     public function testJsonPassthroughKeepsEmptyObjectsAndArrays(): void
@@ -251,6 +251,17 @@ final class StreeCommandTest extends TestCase
 
         $this->assertSame(1, $exitCode);
         $this->assertStringContainsString('expected a JSON object', implode("\n", $output));
+    }
+
+    public function testOptionConflictsAndANonObjectRootFailInProcess(): void
+    {
+        $this->tempFile = tempnam(sys_get_temp_dir(), 'stree_test_');
+        file_put_contents($this->tempFile, '[]');
+        $command = new StreeCommand();
+
+        $this->assertSame(1, $command(['stree', '--snapshot', '--threshold=1ms', $this->tempFile]));
+        $this->assertSame(1, $command(['stree', '--snapshot', '--json', $this->tempFile]));
+        $this->assertSame(1, $command(['stree', $this->tempFile]));
     }
 
     public function testAnObjectWithANumericPropertyNameIsStillALog(): void

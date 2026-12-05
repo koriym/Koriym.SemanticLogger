@@ -6,72 +6,63 @@ namespace Koriym\SemanticLogger\Stree;
 
 use function explode;
 use function implode;
-use function is_array;
-use function is_string;
 use function sprintf;
 use function strlen;
 use function substr;
 
+/**
+ * A node of the render tree, as a formatter receives it. Immutable: its children and close are
+ * given at construction.
+ */
 final class TreeNode
 {
-    /** @var TreeNode[] */
-    public array $children = [];
+    /** @var 'Failed'|'unclosed'|'' */
+    public readonly string $status;
 
-    /** @var array<string, mixed> */
-    public array $closeContext = [];
-
-    /** @var array<string, mixed> */
-    public array $closeProfile = [];
-    public string|null $closeType = null;
-
-    /** Whether this node is an event (a leaf in its scope's children) */
-    public bool $isEvent = false;
-
-    /** Whether this node was produced from a top-level or unmatched close entry */
-    public bool $isOrphanClose = false;
-
-    /** Status: 'failed' | 'unclosed' | '' */
-    public string $status = '';
-    public bool $isSynthetic = false;
-
-    /** @param array<string, mixed> $context */
+    /**
+     * @param array<string, mixed> $context
+     * @param list<TreeNode>       $children
+     * @param array<string, mixed> $closeContext
+     * @param array<string, mixed> $closeProfile
+     * @param bool                 $isEvent       A point recorded inside its parent
+     * @param bool                 $isOrphanClose A close whose open is not in the log
+     *
+     * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
+     * @SuppressWarnings("PHPMD.ExcessiveParameterList")
+     */
     public function __construct(
         public readonly string $id,
         public readonly string $type,
         public readonly array $context,
         public readonly float $executionTime = 0.0,
-        public readonly TreeNode|null $parent = null,
+        public readonly array $children = [],
+        public readonly string|null $closeType = null,
+        public readonly array $closeContext = [],
+        public readonly array $closeProfile = [],
+        public readonly bool $isEvent = false,
+        public readonly bool $isOrphanClose = false,
     ) {
+        $this->status = $this->statusOf();
     }
 
-    /** @param array<string, mixed> $context */
-    public static function synthetic(
-        string $id,
-        string $type,
-        array $context,
-        float $executionTime = 0.0,
-        TreeNode|null $parent = null,
-    ): self {
-        $node = new self($id, $type, $context, $executionTime, $parent);
-        $node->isSynthetic = true;
-
-        return $node;
-    }
-
-    public function addChild(TreeNode $child): void
+    /** @return 'Failed'|'unclosed'|'' */
+    private function statusOf(): string
     {
-        $this->children[] = $child;
-    }
+        if ($this->closeType === null) {
+            return $this->isEvent || $this->isOrphanClose ? '' : 'unclosed';
+        }
 
-    /**
-     * @param array<string, mixed> $context
-     * @param array<string, mixed> $profile
-     */
-    public function setClose(string $type, array $context, array $profile = []): void
-    {
-        $this->closeType = $type;
-        $this->closeContext = $context;
-        $this->closeProfile = $profile;
+        if ((new SignalExtractor())->hasFailureIndicator($this->closeContext)) {
+            return 'Failed';
+        }
+
+        foreach ($this->children as $child) {
+            if ($child->status === 'Failed') {
+                return 'Failed';
+            }
+        }
+
+        return '';
     }
 
     public function getDisplayName(): string
@@ -79,6 +70,7 @@ final class TreeNode
         return $this->stripOpenSuffix($this->type);
     }
 
+    /** @internal */
     public function getDisplayLine(RenderConfig|null $config = null): string
     {
         if ($config !== null) {
@@ -94,7 +86,7 @@ final class TreeNode
 
         $extractor = new SignalExtractor();
         $timeDisplay = $this->formatExecutionTime();
-        $line = $this->semanticDisplayLine($extractor) ?? $this->genericDisplayLine($extractor);
+        $line = $this->genericDisplayLine($extractor);
 
         if ($this->executionTime > 0.0 && $config?->snapshot !== true) {
             $line .= ' [' . $timeDisplay . ']';
@@ -103,7 +95,7 @@ final class TreeNode
         return $line . $this->markers();
     }
 
-    /** The status (`: unclosed`) and the `[event]` / `[orphan close]` marker the renderer assigned. */
+    /** The status (`: unclosed`) and the `[event]` / `[orphan close]` marker. */
     private function markers(): string
     {
         $markers = $this->status === '' ? '' : ' : ' . $this->status;
@@ -128,10 +120,10 @@ final class TreeNode
     }
 
     /**
-     * Return the close entry as one line: its type, then the close-diff signals
-     * (keys that differ from open or are new in close). Empty only when the node
-     * never closed. The renderer decorates this with a close branch and places it
-     * directly beneath the children.
+     * The close entry as one line: its type, then the close-diff signals (keys that differ
+     * from open or are new in close). Empty only when the node never closed.
+     *
+     * @internal
      */
     public function getCloseLine(): string
     {
@@ -145,57 +137,6 @@ final class TreeNode
         }
 
         return $this->closeType . ' ' . $signals;
-    }
-
-    private function semanticDisplayLine(SignalExtractor $extractor): string|null
-    {
-        return match ($this->type) {
-            'becoming_open' => $this->formatBecomingDisplayLine($extractor),
-            'being_open' => $this->formatBeingDisplayLine($extractor, 'being', 'be'),
-            'being_final_open' => $this->formatBeingDisplayLine($extractor, 'being_final', 'final'),
-            default => null,
-        };
-    }
-
-    private function formatBecomingDisplayLine(SignalExtractor $extractor): string|null
-    {
-        $input = $this->context['input'] ?? null;
-        if (! is_string($input)) {
-            return null;
-        }
-
-        $shortInput = $extractor->formatValue($input) ?? $input;
-
-        return 'becoming ' . $shortInput;
-    }
-
-    private function formatBeingDisplayLine(SignalExtractor $extractor, string $label, string $targetKey): string|null
-    {
-        $target = $this->context[$targetKey] ?? null;
-        if (! is_string($target)) {
-            return null;
-        }
-
-        $parts = [
-            $label,
-            $extractor->formatValue($target) ?? $target,
-        ];
-
-        foreach (['input', 'inject'] as $key) {
-            $value = $this->context[$key] ?? null;
-            if (! is_array($value) || $value === []) {
-                continue;
-            }
-
-            $formatted = $extractor->formatValue($value);
-            if ($formatted === null) {
-                continue;
-            }
-
-            $parts[] = $key . '=' . $formatted;
-        }
-
-        return implode(' ', $parts);
     }
 
     private function stripOpenSuffix(string $type): string
