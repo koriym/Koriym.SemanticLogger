@@ -653,10 +653,10 @@ TREE, $result);
         ];
 
         $this->assertSame(<<<'TREE'
-query tags=[x ...(+1 lines)
-├── step tags=[x ...(+1 lines)
-│   └── step_done rows=[a ...(+1 lines)
-└── query_done rows=[a ...(+1 lines)
+query tags=[x ...(+1 lines)]
+├── step tags=[x ...(+1 lines)]
+│   └── step_done rows=[a ...(+1 lines)]
+└── query_done rows=[a ...(+1 lines)]
 TREE, (new TreeRenderer())->renderTree($logData));
     }
 

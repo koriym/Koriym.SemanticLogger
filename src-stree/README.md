@@ -29,6 +29,8 @@ vendor/bin/stree --json debug.json
 | `--json` | | Pretty-print raw JSON |
 | `--help` | `-h` | Display help |
 
+`--threshold` compares a node's time in seconds: the first numeric value among `executionTime`, `responseTime`, `duration`, `processingTime` and `connectionTime`, in that order, in the context of the open, event or orphan close. A node with none of them counts as `0`. The close context and `close.profile.wallTime` are not read.
+
 ## Output
 
 A scope prints its open line first, then its events and nested scopes as children,

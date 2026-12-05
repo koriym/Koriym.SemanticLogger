@@ -404,7 +404,7 @@ final class SignalExtractorTest extends TestCase
     {
         $this->assertSame('a', $this->extractor->formatValue("a\n"));
         $this->assertSame('a ...(+1 lines)', $this->extractor->formatValue("a\nb\n"));
-        $this->assertSame(["note: a\n"], $this->extractor->expandFull(['note' => "a\n"], '', 1));
+        $this->assertSame(['note: a'], $this->extractor->expandFull(['note' => "a\n"], '', 1));
         $this->assertSame(['note: a ...(+1 lines)'], $this->extractor->expandFull(['note' => "a\nb\n"], '', 1));
     }
 
@@ -416,13 +416,30 @@ final class SignalExtractorTest extends TestCase
 
     public function testSignalsStayOnOneLine(): void
     {
-        $this->assertSame('tags=[x ...(+1 lines) (+1 more)', $this->extractor->extractSignals([
+        $this->assertSame('tags=[x ...(+1 lines)] a=1 b=2 c=3 (+1 more)', $this->extractor->extractSignals([
             'tags' => ["x\ny"],
             'a' => 1,
             'b' => 2,
             'c' => 3,
             'd' => 4,
         ]));
-        $this->assertSame('tags=[x ...(+1 lines)', $this->extractor->extractCloseDiff([], ['tags' => ["x\ny"], 'ok' => true]));
+        $this->assertSame('tags=[x ...(+1 lines)] ok=true', $this->extractor->extractCloseDiff([], ['tags' => ["x\ny"], 'ok' => true]));
+        $this->assertSame('k ...(+1 lines)=[a ...(+1 lines)] ok=true', $this->extractor->extractSignals(["k\n2" => ["a\nb" => 1], 'ok' => true]));
+        $this->assertSame('k ...(+1 lines)=v ok=true', $this->extractor->extractCloseDiff([], ["k\n2" => 'v', 'ok' => true]));
+    }
+
+    public function testCarriageReturnsEndALine(): void
+    {
+        $this->assertSame('a ...(+2 lines)', $this->extractor->formatValue("a\r\nb\rc\r\n"));
+        $this->assertSame(["note: a\nb ...(+1 lines)"], $this->extractor->expandFull(['note' => "a\r\nb\rc"], '', 2));
+    }
+
+    public function testCloseDiffReportsAChangeTheCompactFormHides(): void
+    {
+        $this->assertSame(
+            'state=ready ...(+1 lines) (changed)',
+            $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nnew"]),
+        );
+        $this->assertSame('', $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nold"]));
     }
 }
