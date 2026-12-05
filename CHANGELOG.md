@@ -15,11 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** — `SemanticLogValidator::validate()` prints nothing and returns a `ValidationResult` (`violations`, `diagnostics`, `warnings`, `isValid()`); it no longer takes `$failOnDiagnostics` or throws on a validation failure. Check `$result->isValid()`, and `$result->diagnostics === []` where you passed `$failOnDiagnostics`. The `validate-semantic-log.php` command keeps its options and exit codes, and no longer lists each context that validated.
 - **BREAKING** — Everything in `src/` except `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator` and `ValidationResult` is `@internal`, as are `LogJson::__construct` and `LogJson::$records`. Read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`.
 - `DevSemanticLogger` profiles the first 1000 operations of a session; later ones are logged without a `profile`.
+- **BREAKING** — stree's `TreeNode` is immutable: its properties are `readonly`, and children, close and `status` are set by the constructor. A formatter that only reads the node needs no change.
+- **BREAKING** — In `src-stree/`, `StreeCommand`, `LogDataParser`, `SignalExtractor`, the exceptions that extend `Exception\RuntimeException` and `FormatterRegistry::get()` are `@internal`. The public types are `TreeRenderer`, `RenderConfig`, `FormatterRegistry`, `NodeFormatterInterface`, `TreeNode` and `Exception\RuntimeException`.
+- **BREAKING** — stree renders every node type the same way. The built-in forms of `becoming_open`, `being_open` and `being_final_open` are gone; to render a type's open line in its own form, declare a formatter under `extra.stree.formatters`. A close line shows `final` beside `exit` like any other key, and no formatter replaces a close line.
+- A multi-line value takes one line in the compact tree (`first line ...(+N lines)`), and every line a formatter returns is indented under its node.
 
 ### Removed
 - **BREAKING** — `DevLogger`. Write `json_encode($logger->flush())` to a file yourself.
 - **BREAKING** — `SemanticLogValidatorInterface`. Type against `SemanticLogValidator`.
 - **BREAKING** — `DynamicSchemaGenerator` is no longer part of the package; it lives in `demo/`.
+- **BREAKING** — `TreeNode::addChild()`, `TreeNode::setClose()`, `TreeNode::synthetic()` and `TreeNode::$parent`. Pass `children:`, `closeType:`, `closeContext:` and `closeProfile:` to the constructor.
 - **BREAKING** — `PhpProfile::getTotalWallTime()`, `PhpProfile::capture()`, `PhpProfile::$backtrace` and the `$backtraceLimit` parameter of `PhpProfile::stop()`.
 
 ### Fixed
@@ -30,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The validator reports a context schema file that is not a JSON object as a violation; it raised a `TypeError`.
 - `$log->render(new TreeRenderer(...))` renders a context's nested objects (`headers.X-Request-ID: …`), as `stree` does; it left them out. A snapshot rendered in process needs regenerating once: the nested values get their own lines and appear in the summary line.
 - `--schema-dir` (`RenderConfig::$schemaDir`) no longer masks a null value its schema marks `"x-volatile": true`, so a close whose volatile `error` is null is no longer rendered as failed. A snapshot that showed such a null as `[volatile]` loses that line and needs regenerating once.
+- `stree --threshold` (`RenderConfig::$timeThreshold`) keeps the ancestors of a node that meets the threshold and drops the subtrees that have none; it rendered nothing when the root was faster than the threshold.
+- `stree --lines` (`RenderConfig::$maxLines`) caps the lines shown of a multi-line value in `--full` and ends it with `...(+N lines)`; the option had no effect.
 
 ## [0.11.1] - 2026-11-11
 

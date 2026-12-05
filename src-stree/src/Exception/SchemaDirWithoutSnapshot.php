@@ -10,6 +10,8 @@ namespace Koriym\SemanticLogger\Stree\Exception;
  * Schemas are read only to mask `"x-volatile": true` values, which happens in snapshot output alone.
  *
  * Message format: the schema directory
+ *
+ * @internal
  */
 final class SchemaDirWithoutSnapshot extends RuntimeException
 {

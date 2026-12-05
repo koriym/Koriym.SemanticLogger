@@ -478,67 +478,18 @@ final class TreeRendererTest extends TestCase
 
         $result = $renderer->renderTree($logData);
 
-        $this->assertStringContainsString('becoming HelloInput', $result);
-        $this->assertStringContainsString('name: World', $result);
-        $this->assertStringContainsString('└── close', $result);
-        $this->assertStringContainsString('exit: success', $result);
-        $this->assertStringNotContainsString('final: Be\\Skeleton\\Final\\Hello', $result);
-        $this->assertStringContainsString('profile', $result);
-        $this->assertStringContainsString('wallTime: 0.012', $result);
-        $this->assertStringContainsString('xdebugTrace[0].path: /tmp/profile_a.xt', $result);
-        $this->assertStringContainsString('xdebugTrace[1].path: /tmp/profile_b.xt', $result);
-    }
-
-    public function testFullModeSemanticTreeSuppressesInputSourcesAndFlattensProps(): void
-    {
-        $logData = [
-            'log' => [
-                self::openEntry(
-                    'becoming_1',
-                    'becoming_open',
-                    [
-                        'input' => 'Be\\Skeleton\\Input\\HelloInput',
-                        'prop' => ['name' => 'World'],
-                    ],
-                    [
-                        self::openEntry(
-                            'being_final_1',
-                            'being_final_open',
-                            [
-                                'from' => 'Be\\Skeleton\\Input\\HelloInput',
-                                'final' => 'Be\\Skeleton\\Final\\Hello',
-                                'input' => ['name' => 'Be\\Skeleton\\Input\\HelloInput::name'],
-                                'inject' => ['greeting' => 'Be\\Skeleton\\Reason\\Greeting'],
-                            ],
-                            [],
-                            self::closeEntry('being_final_close_1', 'being_final_close', [
-                                'final' => 'Be\\Skeleton\\Final\\Hello',
-                                'prop' => ['greeting' => 'Hello World'],
-                            ]),
-                        ),
-                    ],
-                    self::closeEntry('becoming_close_1', 'becoming_close', [
-                        'exit' => 'success',
-                        'final' => 'Be\\Skeleton\\Final\\Hello',
-                    ]),
-                ),
-            ],
-        ];
-
-        $config = new RenderConfig(true, 0.0, 5);
-        $renderer = new TreeRenderer($config);
-
-        $result = $renderer->renderTree($logData);
-
-        $this->assertStringContainsString('becoming HelloInput', $result);
-        $this->assertStringContainsString('name: World', $result);
-        $this->assertStringContainsString('being_final Hello input=[name] inject=[greeting]', $result);
-        $this->assertStringContainsString('inject.greeting: Be\\Skeleton\\Reason\\Greeting', $result);
-        $this->assertStringContainsString('greeting: Hello World', $result);
-        $this->assertStringContainsString('exit: success', $result);
-        $this->assertStringNotContainsString('from: Be\\Skeleton\\Input\\HelloInput', $result);
-        $this->assertStringNotContainsString('input.name: Be\\Skeleton\\Input\\HelloInput::name', $result);
-        $this->assertStringNotContainsString('final: Be\\Skeleton\\Final\\Hello', $result);
+        $this->assertSame(<<<'TREE'
+becoming input=HelloInput prop=[name]
+├── input: Be\Skeleton\Input\HelloInput
+├── prop.name: World
+└── close becoming_close
+    ├── exit: success
+    ├── final: Be\Skeleton\Final\Hello
+    └── profile
+       ├── wallTime: 0.012
+       ├── xdebugTrace[0].path: /tmp/profile_a.xt
+       └── xdebugTrace[1].path: /tmp/profile_b.xt
+TREE, $result);
     }
 
     public function testGenericUnknownTypeRenders(): void
@@ -591,32 +542,6 @@ final class TreeRendererTest extends TestCase
         $this->assertSame('fake open=fake_open', $lines[0]);
         // Continuation line sits directly under the root, also flush-left (no tree prefix for root children).
         $this->assertSame('└── close=fake_close', $lines[1]);
-    }
-
-    public function testCompactClosePrefersExitOverFinal(): void
-    {
-        $logData = [
-            'log' => [
-                self::openEntry(
-                    'becoming_1',
-                    'becoming',
-                    ['input' => 'App\\Input\\HelloInput'],
-                    [],
-                    self::closeEntry('becoming_close_1', 'becoming_close', [
-                        'exit' => 'success',
-                        'final' => 'App\\Final\\Hello',
-                    ]),
-                ),
-            ],
-        ];
-
-        $config = new RenderConfig(false, 0.0, 5);
-        $renderer = new TreeRenderer($config);
-
-        $result = $renderer->renderTree($logData);
-
-        $this->assertStringContainsString('└── becoming_close exit=success', $result);
-        $this->assertStringNotContainsString('final=Hello', $result);
     }
 
     public function testCompactCloseLineLeadsWithCloseType(): void
@@ -682,6 +607,89 @@ final class TreeRendererTest extends TestCase
         $renderer = new TreeRenderer(new RenderConfig(false, 0.0, 5));
 
         $this->assertSame('some_op operation=validate : unclosed', trim($renderer->renderTree($logData)));
+    }
+
+    public function testTimeThresholdKeepsTheAncestorsOfASlowNode(): void
+    {
+        $logData = [
+            'log' => [
+                self::openEntry(
+                    'root_1',
+                    'request',
+                    [],
+                    [
+                        self::eventEntry('fast_event', 'note', ['duration' => 0.001]),
+                        self::openEntry('untimed_1', 'service', [], [
+                            self::eventEntry('slow_event', 'query', ['duration' => 0.020]),
+                            self::eventEntry('fast_query', 'lookup', ['duration' => 0.002]),
+                        ], self::closeEntry('close_2', 'service_done')),
+                        self::openEntry('fast_1', 'cache', ['executionTime' => 0.001], [
+                            self::eventEntry('fast_read', 'read', []),
+                        ], self::closeEntry('close_3', 'cache_done')),
+                    ],
+                ),
+                self::openEntry('root_2', 'idle', [], [], self::closeEntry('close_4', 'idle_done')),
+            ],
+        ];
+
+        $result = (new TreeRenderer(new RenderConfig(false, 0.005, 5)))->renderTree($logData);
+
+        $this->assertSame(<<<'TREE'
+request : unclosed
+└── service
+    ├── query [20.0ms] [event]
+    └── service_done
+TREE, $result);
+    }
+
+    public function testMultiLineListItemKeepsTheCompactTreeOnOneLinePerNode(): void
+    {
+        $logData = [
+            'log' => [
+                self::openEntry('q_1', 'query', ['tags' => ["x\ny"]], [
+                    self::openEntry('q_2', 'step', ['tags' => ["x\ny"]], [], self::closeEntry('close_2', 'step_done', ['rows' => ["a\nb"]])),
+                ], self::closeEntry('close_1', 'query_done', ['rows' => ["a\nb"]])),
+            ],
+        ];
+
+        $this->assertSame(<<<'TREE'
+query tags=[x ...(+1 lines)
+├── step tags=[x ...(+1 lines)
+│   └── step_done rows=[a ...(+1 lines)
+└── query_done rows=[a ...(+1 lines)
+TREE, (new TreeRenderer())->renderTree($logData));
+    }
+
+    public function testMaxLinesCapsAMultiLineValueInTheFullTree(): void
+    {
+        $sql = "SELECT *\nFROM users\nWHERE id = 1";
+        $logData = [
+            'log' => [
+                self::openEntry('q_1', 'query', ['sql' => $sql], [], self::closeEntry('close_1', 'query_done', ['plan' => "scan\nfilter"], ['note' => "x\ny"])),
+            ],
+        ];
+
+        $this->assertSame(<<<'TREE'
+query sql=SELECT * ...(+2 lines)
+├── sql: SELECT * ...(+2 lines)
+└── close query_done
+    ├── plan: scan ...(+1 lines)
+    └── profile
+       └── note: x ...(+1 lines)
+TREE, (new TreeRenderer(new RenderConfig(true, 0.0, 1)))->renderTree($logData));
+
+        $this->assertSame(<<<'TREE'
+query sql=SELECT * ...(+2 lines)
+├── sql: SELECT *
+│   FROM users
+│   WHERE id = 1
+└── close query_done
+    ├── plan: scan
+    │   filter
+    └── profile
+       └── note: x
+           y
+TREE, (new TreeRenderer(new RenderConfig(true, 0.0, 0)))->renderTree($logData));
     }
 
     public function testTimeThresholdHidesSkippedNodeCloseType(): void

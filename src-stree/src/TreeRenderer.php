@@ -7,14 +7,16 @@ namespace Koriym\SemanticLogger\Stree;
 use JsonException;
 use Koriym\SemanticLogger\LogJson;
 use Koriym\SemanticLogger\LogRendererInterface;
+use Koriym\SemanticLogger\Stree\Exception\RuntimeException;
 use Override;
 
-use function array_key_exists;
+use function array_filter;
+use function array_slice;
+use function array_values;
 use function assert;
 use function count;
 use function explode;
 use function implode;
-use function in_array;
 use function is_array;
 use function json_decode;
 use function json_encode;
@@ -48,355 +50,155 @@ final class TreeRenderer implements LogRendererInterface
         return $this->renderTree($logData);
     }
 
-    /** @param array<array-key, mixed> $logData A decoded JSON object; numeric property names arrive as int keys. */
+    /**
+     * @param array<array-key, mixed> $logData A decoded JSON object; numeric property names arrive as int keys.
+     *
+     * @throws RuntimeException A document without a `log` list.
+     */
     public function renderTree(array $logData): string
-    {
-        $config = $this->config;
-        $parser = new LogDataParser($config->schemaDir);
-        $root = $parser->parseLogData($logData);
-
-        // Propagate status up the tree
-        $this->propagateStatus($root);
-
-        if ($root->isSynthetic) {
-            return $this->renderForest($root, $config);
-        }
-
-        return $this->renderTopLevelNode($root, $config);
-    }
-
-    /** Render top-level sibling nodes flush-left (no synthetic "session" header). */
-    private function renderForest(TreeNode $root, RenderConfig $config): string
     {
         /** @var list<string> $lines */
         $lines = [];
-        $totalChildren = count($root->children);
-        for ($i = 0; $i < $totalChildren; $i++) {
-            $child = $root->children[$i];
-            $this->renderTopLevelNodeInto($child, $lines, $config);
+        foreach ((new LogDataParser($this->config->schemaDir))->parseLogData($logData) as $topLevelNode) {
+            $this->renderTopLevelNode($topLevelNode, $lines);
         }
 
         return implode("\n", $lines);
     }
 
     /**
-     * Render the root node flush-left (no synthetic "session" header) followed by
-     * events/nested-opens as children, and finally the root's close signals on a
-     * tree-style close branch. Multi-line display (formatter-emitted open + its own
-     * continuation) is split so both lines sit flush-left.
+     * A top-level node sits flush-left, with no branch of its own.
+     *
+     * @param list<string> $lines
      */
-    private function renderTopLevelNode(TreeNode $root, RenderConfig $config): string
+    private function renderTopLevelNode(TreeNode $node, array &$lines): void
     {
-        /** @var list<string> $lines */
-        $lines = [];
-        $this->renderTopLevelNodeInto($root, $lines, $config);
-
-        return implode("\n", $lines);
-    }
-
-    /** @param array<string> $lines */
-    private function renderTopLevelNodeInto(TreeNode $root, array &$lines, RenderConfig $config): void
-    {
-        if ($config->timeThreshold > 0 && $root->executionTime < $config->timeThreshold) {
+        if (! $this->meetsThreshold($node)) {
             return;
         }
 
-        $displayLine = $root->getDisplayLine($config);
-        $parts = explode("\n", $displayLine, 2);
-        $lines[] = $parts[0];
-        if (isset($parts[1])) {
-            $lines[] = $parts[1];
+        foreach (explode("\n", $node->getDisplayLine($this->config)) as $line) {
+            $lines[] = $line;
         }
 
-        if ($config->showFullTree) {
-            $this->renderFullModeLeaves($root, $lines, '');
-        }
-
-        $closeLine = $root->getCloseLine();
-        $hasCloseLine = ! $config->showFullTree && $closeLine !== '';
-
-        $totalChildren = count($root->children);
-        for ($i = 0; $i < $totalChildren; $i++) {
-            $child = $root->children[$i];
-            $isLastChild = ($i === $totalChildren - 1) && ! $config->showFullTree && ! $hasCloseLine;
-            $this->renderNode($child, $lines, '', $isLastChild, $config);
-        }
-
-        if ($config->showFullTree) {
-            $this->renderFullModeClose($root, $lines, '', $config);
-        } elseif ($hasCloseLine) {
-            $lines[] = self::TREE_LAST . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $closeLine;
-        }
+        $this->renderBelow($node, $lines, '');
     }
 
-    /** @param string[] $lines */
-    private function renderNode(
-        TreeNode $node,
-        array &$lines,
-        string $prefix,
-        bool $isLast,
-        RenderConfig $config,
-    ): void {
-        if ($this->shouldSkipNode($node, $config)) {
+    /**
+     * The node's children, then its close.
+     *
+     * @param list<string> $lines
+     */
+    private function renderBelow(TreeNode $node, array &$lines, string $prefix): void
+    {
+        $children = array_values(array_filter($node->children, $this->meetsThreshold(...)));
+        if ($this->config->showFullTree) {
+            $this->renderFullModeLeaves($node, $lines, $prefix, $children !== [] || $node->closeType !== null);
+            foreach ($children as $child) {
+                $this->renderNode($child, $lines, $prefix, false);
+            }
+
+            $this->renderFullModeClose($node, $lines, $prefix);
+
             return;
-        }
-
-        $childPrefix = $this->renderNodeHeader($node, $lines, $prefix, $isLast, $config);
-
-        if ($config->showFullTree) {
-            $this->renderFullModeLeaves($node, $lines, $childPrefix);
         }
 
         $closeLine = $node->getCloseLine();
-        $hasCloseLine = ! $config->showFullTree && $closeLine !== '';
-        $this->renderNodeChildren($node, $lines, $childPrefix, $hasCloseLine, $config);
-        $this->renderNodeClose($node, $lines, $childPrefix, $config, $closeLine, $hasCloseLine);
+        $lastIndex = count($children) - 1;
+        foreach ($children as $i => $child) {
+            $this->renderNode($child, $lines, $prefix, $i === $lastIndex && $closeLine === '');
+        }
+
+        if ($closeLine !== '') {
+            $this->addBranch($lines, $prefix, true, $closeLine);
+        }
     }
 
-    private function shouldSkipNode(TreeNode $node, RenderConfig $config): bool
+    /** @param list<string> $lines */
+    private function renderNode(TreeNode $node, array &$lines, string $prefix, bool $isLast): void
     {
-        return $config->timeThreshold > 0 && $node->executionTime < $config->timeThreshold;
+        $this->renderBelow($node, $lines, $this->addBranch($lines, $prefix, $isLast, $node->getDisplayLine($this->config)));
     }
 
-    /**
-     * @param string[] $lines
-     *
-     * @return string Child prefix for descendant lines.
-     */
-    private function renderNodeHeader(
-        TreeNode $node,
-        array &$lines,
-        string $prefix,
-        bool $isLast,
-        RenderConfig $config,
-    ): string {
-        $symbol = $isLast ? self::TREE_LAST : self::TREE_BRANCH;
-        $displayLine = $node->getDisplayLine($config);
-        $childPrefix = $prefix . ($isLast ? self::TREE_SPACE : self::TREE_VERTICAL) . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE;
-
-        // Open line (plus optional continuation from a formatter that emitted "open\ncontinuation").
-        $parts = explode("\n", $displayLine, 2);
-        $lines[] = $prefix . $symbol . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $parts[0];
-        if (isset($parts[1])) {
-            $lines[] = $childPrefix . $parts[1];
-        }
-
-        return $childPrefix;
-    }
-
-    /** @param string[] $lines */
-    private function renderNodeChildren(
-        TreeNode $node,
-        array &$lines,
-        string $childPrefix,
-        bool $hasCloseLine,
-        RenderConfig $config,
-    ): void {
-        $totalChildren = count($node->children);
-        for ($i = 0; $i < $totalChildren; $i++) {
-            $child = $node->children[$i];
-            $isLastChild = ($i === $totalChildren - 1) && ! $config->showFullTree && ! $hasCloseLine;
-            $this->renderNode($child, $lines, $childPrefix, $isLastChild, $config);
-        }
-    }
-
-    /** @param string[] $lines */
-    private function renderNodeClose(
-        TreeNode $node,
-        array &$lines,
-        string $childPrefix,
-        RenderConfig $config,
-        string $closeLine,
-        bool $hasCloseLine,
-    ): void {
-        if ($config->showFullTree) {
-            $this->renderFullModeClose($node, $lines, $childPrefix, $config);
-
-            return;
-        }
-
-        if (! $hasCloseLine) {
-            return;
-        }
-
-        $lines[] = $childPrefix . self::TREE_LAST . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $closeLine;
-    }
-
-    /**
-     * In full mode, render all context keys as leaf nodes under the current node.
-     *
-     * @param string[] $lines
-     */
-    private function renderFullModeLeaves(TreeNode $node, array &$lines, string $prefix): void
+    /** A node is drawn when it, or a node below it, took at least the threshold. */
+    private function meetsThreshold(TreeNode $node): bool
     {
-        $openLeaves = $this->extractFullModeOpenLeaves($node);
+        if ($this->config->timeThreshold <= 0 || $node->executionTime >= $this->config->timeThreshold) {
+            return true;
+        }
 
-        $hasChildren = count($node->children) > 0 || $node->closeType !== null;
-        $totalLeaves = count($openLeaves);
-        for ($i = 0; $i < $totalLeaves; $i++) {
-            $isLastLeaf = ($i === $totalLeaves - 1) && ! $hasChildren;
-            $symbol = $isLastLeaf ? self::TREE_LAST : self::TREE_BRANCH;
-            $lines[] = $prefix . $symbol . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $openLeaves[$i];
+        foreach ($node->children as $child) {
+            if ($this->meetsThreshold($child)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<string> $lines
+     * @param string       $text  Lines after the first are continuations, indented under the branch
+     *
+     * @return string The prefix for what hangs below this branch
+     */
+    private function addBranch(array &$lines, string $prefix, bool $isLast, string $text): string
+    {
+        $below = $prefix . ($isLast ? self::TREE_SPACE : self::TREE_VERTICAL) . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE;
+        $textLines = explode("\n", $text);
+        $lines[] = $prefix . ($isLast ? self::TREE_LAST : self::TREE_BRANCH) . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $textLines[0];
+        foreach (array_slice($textLines, 1) as $continuation) {
+            $lines[] = $below . $continuation;
+        }
+
+        return $below;
+    }
+
+    /**
+     * In full mode, every context key is a leaf under the node.
+     *
+     * @param list<string> $lines
+     */
+    private function renderFullModeLeaves(TreeNode $node, array &$lines, string $prefix, bool $hasMoreBelow): void
+    {
+        $leaves = (new SignalExtractor())->expandFull($node->context, '', $this->config->maxLines);
+        $lastIndex = count($leaves) - 1;
+        foreach ($leaves as $i => $leaf) {
+            $this->addBranch($lines, $prefix, $i === $lastIndex && ! $hasMoreBelow, $leaf);
         }
     }
 
     /**
-     * Render a semantic close branch in full mode, preserving the open/close tree
-     * shape instead of flattening close data into generic JSON leaves.
+     * In full mode the close keeps its own branch, with its context and profile below it.
      *
-     * @param string[] $lines
+     * @param list<string> $lines
      */
-    private function renderFullModeClose(TreeNode $node, array &$lines, string $prefix, RenderConfig $config): void
+    private function renderFullModeClose(TreeNode $node, array &$lines, string $prefix): void
     {
         if ($node->closeType === null) {
             return;
         }
 
         $extractor = new SignalExtractor();
-        $closeLeaves = $this->extractFullModeCloseLeaves($node);
+        $closeLeaves = $extractor->expandFull($node->closeContext, '', $this->config->maxLines);
         // A profile holds the wall time and per-run artifact paths only.
-        $profileLeaves = $config->snapshot ? [] : $extractor->expandFull($node->closeProfile);
+        $profileLeaves = $this->config->snapshot ? [] : $extractor->expandFull($node->closeProfile, '', $this->config->maxLines);
 
-        $lines[] = $prefix . self::TREE_LAST . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' close ' . $node->closeType;
-        $closeChildPrefix = $prefix . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE;
-
-        $closeItemCount = count($closeLeaves) + ($profileLeaves !== [] ? 1 : 0);
-        $leafIndex = 0;
-        foreach ($closeLeaves as $leaf) {
-            $leafIndex++;
-            $isLastLeaf = $leafIndex === $closeItemCount;
-            $symbol = $isLastLeaf ? self::TREE_LAST : self::TREE_BRANCH;
-            $lines[] = $closeChildPrefix . $symbol . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $leaf;
+        $closePrefix = $this->addBranch($lines, $prefix, true, 'close ' . $node->closeType);
+        $lastIndex = count($closeLeaves) - 1;
+        foreach ($closeLeaves as $i => $leaf) {
+            $this->addBranch($lines, $closePrefix, $i === $lastIndex && $profileLeaves === [], $leaf);
         }
 
         if ($profileLeaves === []) {
             return;
         }
 
-        $lines[] = $closeChildPrefix . self::TREE_LAST . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' profile';
-        $profilePrefix = $closeChildPrefix . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE;
-        $profileLeafCount = count($profileLeaves);
-        for ($i = 0; $i < $profileLeafCount; $i++) {
-            $isLastLeaf = $i === $profileLeafCount - 1;
-            $symbol = $isLastLeaf ? self::TREE_LAST : self::TREE_BRANCH;
-            $lines[] = $profilePrefix . $symbol . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' ' . $profileLeaves[$i];
-        }
-    }
-
-    /** @return string[] */
-    private function extractFullModeOpenLeaves(TreeNode $node): array
-    {
-        $extractor = new SignalExtractor();
-
-        return match ($node->type) {
-            'becoming_open' => $this->expandFlatPropertyLeaves($node->context['prop'] ?? []),
-            'being_open', 'being_final_open' => $this->expandAuxiliaryOpenLeaves($node->context),
-            default => $extractor->expandFull($node->context),
-        };
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     *
-     * @return string[]
-     */
-    private function expandAuxiliaryOpenLeaves(array $context): array
-    {
-        $extractor = new SignalExtractor();
-        if (! array_key_exists('inject', $context) || ! is_array($context['inject'])) {
-            return [];
-        }
-
-        /** @var array<string, mixed> $inject */
-        $inject = $context['inject'];
-
-        return $extractor->expandFull($inject, 'inject');
-    }
-
-    /** @return string[] */
-    private function extractFullModeCloseLeaves(TreeNode $node): array
-    {
-        $context = $node->closeContext;
-        $extractor = new SignalExtractor();
-
-        return match ($node->type) {
-            'becoming_open' => $this->expandSemanticCloseLeaves($context, ['final']),
-            'being_open', 'being_final_open' => $this->expandSemanticCloseLeaves($context, ['final', 'being']),
-            default => $extractor->expandFull($context),
-        };
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @param string[]             $excludedKeys
-     *
-     * @return string[]
-     */
-    private function expandSemanticCloseLeaves(array $context, array $excludedKeys): array
-    {
-        $extractor = new SignalExtractor();
-        $lines = [];
-
-        /** @var mixed $value */
-        foreach ($context as $key => $value) {
-            if (in_array($key, $excludedKeys, true)) {
-                continue;
-            }
-
-            if ($key === 'prop' && is_array($value)) {
-                $lines = [...$lines, ...$this->expandFlatPropertyLeaves($value)];
-
-                continue;
-            }
-
-            $lines = [...$lines, ...$extractor->expandFull([$key => $value])];
-        }
-
-        return $lines;
-    }
-
-    /** @return string[] */
-    private function expandFlatPropertyLeaves(mixed $props): array
-    {
-        if (! is_array($props)) {
-            return [];
-        }
-
-        /** @var array<string, mixed> $props */
-        return (new SignalExtractor())->expandFull($props);
-    }
-
-    /**
-     * Propagate status upward through the tree.
-     * Sets 'unclosed' on open nodes without close, 'failed' on failure indicators,
-     * and propagates 'failed' upward.
-     */
-    private function propagateStatus(TreeNode $node): void
-    {
-        $extractor = new SignalExtractor();
-
-        // First, recurse into children to set their status
-        foreach ($node->children as $child) {
-            $this->propagateStatus($child);
-        }
-
-        if ($node->closeType === null && ! $node->isEvent && ! $node->isOrphanClose) {
-            $node->status = 'unclosed';
-
-            return;
-        }
-
-        if ($node->closeType !== null && $extractor->hasFailureIndicator($node->closeContext)) {
-            $node->status = 'Failed';
-
-            return;
-        }
-
-        foreach ($node->children as $child) {
-            if ($child->status === 'Failed') {
-                $node->status = 'Failed';
-                break;
-            }
+        $lines[] = $closePrefix . self::TREE_LAST . self::TREE_HORIZONTAL . self::TREE_HORIZONTAL . ' profile';
+        $profilePrefix = $closePrefix . self::TREE_SPACE . self::TREE_SPACE . self::TREE_SPACE;
+        $lastIndex = count($profileLeaves) - 1;
+        foreach ($profileLeaves as $i => $leaf) {
+            $this->addBranch($lines, $profilePrefix, $i === $lastIndex, $leaf);
         }
     }
 }

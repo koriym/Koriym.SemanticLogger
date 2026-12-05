@@ -34,6 +34,7 @@ use const JSON_UNESCAPED_UNICODE;
 use const STDERR;
 use const STDOUT;
 
+/** @internal */
 final class StreeCommand
 {
     private const DEFAULT_MAX_LINES = 5;
@@ -47,75 +48,82 @@ final class StreeCommand
     public function __invoke(array $argv): int
     {
         try {
-            $options = $this->parseOptions($argv);
-
-            if (isset($options['help'])) {
-                $this->showHelp();
-
-                return 0;
-            }
-
-            if (! isset($options['file'])) {
-                fprintf(STDERR, "Error: Log file required\n");
-                $this->showUsage();
-
-                return 1;
-            }
-
-            /** @var mixed $threshold */
-            $threshold = $options['threshold'] ?? 0.0;
-            if (isset($options['snapshot'], $options['threshold'])) {
-                throw new SnapshotWithThreshold(is_numeric($threshold) ? (float) $threshold : 0.0);
-            }
-
-            /** @var mixed $lines */
-            $lines = $options['lines'] ?? self::DEFAULT_MAX_LINES;
-            $config = new RenderConfig(
-                (bool) ($options['full'] ?? false),
-                is_numeric($threshold) ? (float) $threshold : 0.0,
-                is_numeric($lines) ? (int) $lines : self::DEFAULT_MAX_LINES,
-                (bool) ($options['values'] ?? false),
-                $this->formatters,
-                (bool) ($options['snapshot'] ?? false),
-                $this->stringOption($options, 'schema-dir'),
-            );
-
-            /** @var mixed $fileOption */
-            $fileOption = $options['file'];
-            if (! is_string($fileOption)) {
-                throw new RuntimeException('File option must be a string');
-            }
-
-            $content = $this->readLogFile($fileOption);
-
-            if (isset($options['json'])) {
-                if (isset($options['snapshot'])) {
-                    throw new SnapshotWithJson();
-                }
-
-                // Decoded as objects so `{}` is not re-encoded as `[]`.
-                echo json_encode($this->decodeLog($content, false), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
-                return 0;
-            }
-
-            $logData = $this->decodeLog($content, true);
-            // An associative decode turns `[]` into the same empty array as `{}`, so the root is read from the text.
-            if (! str_starts_with(ltrim($content), '{') || ! is_array($logData)) {
-                throw new RuntimeException(sprintf('Invalid log data in %s: expected a JSON object', $fileOption));
-            }
-
-            $renderer = new TreeRenderer($config);
-            $output = $renderer->renderTree($logData);
-            echo $output . "\n";
-
-            return 0;
+            return $this->run($this->parseOptions($argv));
         } catch (RuntimeException $e) {
             $name = (new ReflectionClass($e))->getShortName();
             fprintf(STDERR, "Error: %s\n", $e->getMessage() === '' ? $name : $name . ': ' . $e->getMessage());
 
             return 1;
         }
+    }
+
+    /** @param array<string, mixed> $options */
+    private function run(array $options): int
+    {
+        if (isset($options['help'])) {
+            $this->showHelp();
+
+            return 0;
+        }
+
+        $file = $this->stringOption($options, 'file');
+        if ($file === null) {
+            fprintf(STDERR, "Error: Log file required\n");
+            $this->showUsage();
+
+            return 1;
+        }
+
+        $config = $this->renderConfig($options);
+        $content = $this->readLogFile($file);
+        echo (isset($options['json']) ? $this->prettyJson($content, $config) : $this->tree($content, $file, $config)) . "\n";
+
+        return 0;
+    }
+
+    /** @param array<string, mixed> $options */
+    private function renderConfig(array $options): RenderConfig
+    {
+        /** @var mixed $threshold */
+        $threshold = $options['threshold'] ?? 0.0;
+        $threshold = is_numeric($threshold) ? (float) $threshold : 0.0;
+        if (isset($options['snapshot'], $options['threshold'])) {
+            throw new SnapshotWithThreshold($threshold);
+        }
+
+        /** @var mixed $lines */
+        $lines = $options['lines'] ?? self::DEFAULT_MAX_LINES;
+
+        return new RenderConfig(
+            (bool) ($options['full'] ?? false),
+            $threshold,
+            is_numeric($lines) ? (int) $lines : self::DEFAULT_MAX_LINES,
+            (bool) ($options['values'] ?? false),
+            $this->formatters,
+            (bool) ($options['snapshot'] ?? false),
+            $this->stringOption($options, 'schema-dir'),
+        );
+    }
+
+    private function prettyJson(string $content, RenderConfig $config): string
+    {
+        if ($config->snapshot) {
+            throw new SnapshotWithJson();
+        }
+
+        // Decoded as objects so `{}` is not re-encoded as `[]`.
+        return json_encode($this->decodeLog($content, false), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    private function tree(string $content, string $file, RenderConfig $config): string
+    {
+        $logData = $this->decodeLog($content, true);
+        // An associative decode turns `[]` into the same empty array as `{}`, so the root is read from the text.
+        if (! str_starts_with(ltrim($content), '{') || ! is_array($logData)) {
+            throw new RuntimeException(sprintf('Invalid log data in %s: expected a JSON object', $file));
+        }
+
+        return (new TreeRenderer($config))->renderTree($logData);
     }
 
     /**
@@ -373,7 +381,7 @@ ARGUMENTS:
 
 OPTIONS:
     -t, --threshold=T Time threshold filter (e.g., 10ms, 0.5s)
-    -l, --lines=N     Maximum lines to show for multi-line data (default: 5, 0 = no limit)
+    -l, --lines=N     Lines shown of a multi-line value in --full (default: 5, 0 = no limit)
     -f, --full        Show full tree with all context keys as leaves
     -V, --values      Opt-in flag consulted by registered formatters to show values
     --snapshot        Omit per-run values (execution times, close profiles) for snapshot tests;

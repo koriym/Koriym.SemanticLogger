@@ -9,8 +9,7 @@ interface NodeFormatterInterface
     /**
      * Return the display line for this node.
      *
-     * May embed a single "\n" to emit a continuation line that the renderer
-     * places directly under the first line with matching child indentation.
+     * Each line after a "\n" is placed under the first with the indentation of the node's children.
      */
     public function format(TreeNode $node, RenderConfig $config): string;
 }

@@ -7,6 +7,7 @@ namespace Koriym\SemanticLogger\Stree;
 use function array_is_list;
 use function array_keys;
 use function array_map;
+use function array_slice;
 use function count;
 use function end;
 use function explode;
@@ -20,19 +21,22 @@ use function preg_match;
 use function preg_match_all;
 use function sprintf;
 use function str_contains;
+use function str_ends_with;
 use function strlen;
 use function substr;
-use function substr_count;
 
 /**
  * Generic signal extractor for compact one-line context rendering.
  *
  * Operates on any context without domain knowledge.
+ *
+ * @internal
  */
 final class SignalExtractor
 {
     private const MAX_SIGNALS = 4;
     private const MAX_STRING_LENGTH = 40;
+    private const LINES_DROPPED = ' ...(+%d lines)';
 
     /** Keys excluded from signal extraction */
     private const EXCLUDE_KEYS = [
@@ -87,7 +91,7 @@ final class SignalExtractor
             return '';
         }
 
-        $result = implode(' ', $signals);
+        $result = $this->oneLine(implode(' ', $signals));
         if ($remaining > 0) {
             $result .= sprintf(' (+%d more)', $remaining);
         }
@@ -109,7 +113,7 @@ final class SignalExtractor
 
         /** @var mixed $value */
         foreach ($closeContext as $key => $value) {
-            $diff = $this->extractCloseKeyDiff($key, $value, $openContext, $closeContext);
+            $diff = $this->extractCloseKeyDiff($key, $value, $openContext);
             if ($diff === null) {
                 continue;
             }
@@ -124,26 +128,17 @@ final class SignalExtractor
             return '';
         }
 
-        return implode(' ', $diffs);
+        return $this->oneLine(implode(' ', $diffs));
     }
 
     /**
      * Extract a displayable diff fragment for one close-context entry.
      *
      * @param array<string, mixed> $openContext
-     * @param array<string, mixed> $closeContext
      */
-    private function extractCloseKeyDiff(
-        string|int $key,
-        mixed $value,
-        array $openContext,
-        array $closeContext,
-    ): string|null {
+    private function extractCloseKeyDiff(string|int $key, mixed $value, array $openContext): string|null
+    {
         if ($this->shouldExcludeKey($key)) {
-            return null;
-        }
-
-        if ($key === 'final' && isset($closeContext['exit'])) {
             return null;
         }
 
@@ -207,10 +202,11 @@ final class SignalExtractor
      * string or shortens a FQCN, since showing every value in full is the point of this mode.
      *
      * @param  array<string, mixed> $context
+     * @param  int                  $maxLines Lines kept of a multi-line string value; 0 keeps them all
      *
-     * @return string[]
+     * @return list<string>         A leaf holding a multi-line value has "\n" between its lines
      */
-    public function expandFull(array $context, string $prefix = ''): array
+    public function expandFull(array $context, string $prefix = '', int $maxLines = 0): array
     {
         $lines = [];
 
@@ -223,7 +219,7 @@ final class SignalExtractor
 
             if (is_array($value)) {
                 /** @var array<string, mixed> $value */
-                $nested = $this->expandFull($value, $qualifiedKey);
+                $nested = $this->expandFull($value, $qualifiedKey, $maxLines);
                 foreach ($nested as $line) {
                     $lines[] = $line;
                 }
@@ -240,10 +236,44 @@ final class SignalExtractor
                 continue;
             }
 
-            $lines[] = $qualifiedKey . ': ' . (string) $value;
+            $lines[] = $qualifiedKey . ': ' . $this->capLines((string) $value, $maxLines);
         }
 
         return $lines;
+    }
+
+    private function capLines(string $value, int $maxLines): string
+    {
+        $valueLines = $this->linesOf($value);
+        $dropped = count($valueLines) - $maxLines;
+        if ($maxLines <= 0 || $dropped <= 0) {
+            return $value;
+        }
+
+        return implode("\n", array_slice($valueLines, 0, $maxLines)) . sprintf(self::LINES_DROPPED, $dropped);
+    }
+
+    /**
+     * One trailing newline ends the last line; it does not start another.
+     *
+     * @return non-empty-list<string>
+     */
+    private function linesOf(string $text): array
+    {
+        return explode("\n", str_ends_with($text, "\n") ? substr($text, 0, -1) : $text);
+    }
+
+    /** A signal line stays on one line, whatever a key or a list item holds. */
+    private function oneLine(string $text): string
+    {
+        $lines = $this->linesOf($text);
+
+        return $lines[0] . $this->droppedLines(count($lines) - 1);
+    }
+
+    private function droppedLines(int $dropped): string
+    {
+        return $dropped === 0 ? '' : sprintf(self::LINES_DROPPED, $dropped);
     }
 
     private function qualifyKey(string $prefix, string|int $key): string
@@ -331,21 +361,17 @@ final class SignalExtractor
             return null;
         }
 
-        $str = (string) $value;
+        $valueLines = $this->linesOf((string) $value);
+        $firstLine = $valueLines[0];
 
         // FQCN shortening: contains backslash → last segment
-        if (str_contains($str, '\\') && substr_count($str, '\\') >= 1) {
-            $parts = explode('\\', $str);
-            $str = end($parts);
+        if (str_contains($firstLine, '\\')) {
+            $parts = explode('\\', $firstLine);
+            $firstLine = end($parts);
         }
 
-        // Truncate long strings by character, not byte, so a multibyte cut never splits a
-        // character into an invalid byte sequence, and the drop count (not a bare "…") tells a
-        // reader whether the value ended here or was cut — otherwise the two are
-        // indistinguishable, and a redacted boundary just past the cut could go unnoticed.
-        $str = $this->truncate($str);
-
-        return $str;
+        // Cut by character so a multibyte character is never split.
+        return $this->truncate($firstLine) . $this->droppedLines(count($valueLines) - 1);
     }
 
     /**

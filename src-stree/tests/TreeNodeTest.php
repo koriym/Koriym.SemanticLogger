@@ -20,22 +20,12 @@ final class TreeNodeTest extends TestCase
         $this->assertEmpty($node->children);
     }
 
-    public function testAddChild(): void
+    public function testChildrenAndCloseAreGivenAtConstruction(): void
     {
-        $parent = new TreeNode('parent_1', 'parent', []);
         $child = new TreeNode('child_1', 'child', []);
+        $node = new TreeNode('n1', 'some_open', [], 0.0, [$child], 'some_close', ['result' => 'ok'], ['wallTime' => 0.123]);
 
-        $parent->addChild($child);
-
-        $this->assertCount(1, $parent->children);
-        $this->assertSame($child, $parent->children[0]);
-    }
-
-    public function testSetCloseStoresProfile(): void
-    {
-        $node = new TreeNode('n1', 'some_open', []);
-        $node->setClose('some_close', ['result' => 'ok'], ['wallTime' => 0.123]);
-
+        $this->assertSame([$child], $node->children);
         $this->assertSame('some_close', $node->closeType);
         $this->assertSame(['result' => 'ok'], $node->closeContext);
         $this->assertSame(['wallTime' => 0.123], $node->closeProfile);
@@ -217,36 +207,16 @@ final class TreeNodeTest extends TestCase
         $this->assertStringContainsString('fromClass=HelloInput', $line);
     }
 
-    public function testSemanticBecomingDisplayShowsInputClassOnly(): void
+    public function testEveryTypeRendersGenerically(): void
     {
-        $node = new TreeNode('n1', 'becoming_open', [
-            'input' => 'Be\\Skeleton\\Input\\HelloInput',
-            'prop' => ['name' => 'World'],
-        ]);
+        $node = new TreeNode('n1', 'becoming_open', ['input' => 'Be\\Skeleton\\Input\\HelloInput'], 0.0, [], 'becoming_close');
 
-        $line = $node->getDisplayLine();
-
-        $this->assertSame('becoming HelloInput', $line);
-    }
-
-    public function testSemanticBeingFinalDisplaySuppressesFromAndKeepsInputInjectKeys(): void
-    {
-        $node = new TreeNode('n1', 'being_final_open', [
-            'from' => 'Be\\Skeleton\\Input\\HelloInput',
-            'final' => 'Be\\Skeleton\\Final\\Hello',
-            'input' => ['name' => 'Be\\Skeleton\\Input\\HelloInput::name'],
-            'inject' => ['greeting' => 'Be\\Skeleton\\Reason\\Greeting'],
-        ]);
-
-        $line = $node->getDisplayLine();
-
-        $this->assertSame('being_final Hello input=[name] inject=[greeting]', $line);
+        $this->assertSame('becoming input=HelloInput', $node->getDisplayLine());
     }
 
     public function testOpenSuffixStrippedWhenClosedSet(): void
     {
-        $node = new TreeNode('n1', 'metamorphosis_open', ['name' => 'test']);
-        $node->setClose('metamorphosis_close', []);
+        $node = new TreeNode('n1', 'metamorphosis_open', ['name' => 'test'], 0.0, [], 'metamorphosis_close', []);
 
         $line = $node->getDisplayLine();
 
@@ -256,8 +226,7 @@ final class TreeNodeTest extends TestCase
 
     public function testCloseDiffNewKeyLivesOnCloseLine(): void
     {
-        $node = new TreeNode('n1', 'business_logic', ['operation' => 'checkout']);
-        $node->setClose('business_logic_close', ['operation' => 'checkout', 'success' => true]);
+        $node = new TreeNode('n1', 'business_logic', ['operation' => 'checkout'], 0.0, [], 'business_logic_close', ['operation' => 'checkout', 'success' => true]);
 
         // Open line no longer carries close-diff.
         $this->assertStringNotContainsString('success=true', $node->getDisplayLine());
@@ -268,8 +237,7 @@ final class TreeNodeTest extends TestCase
 
     public function testCloseDiffChangedKeyKeepsInlineArrow(): void
     {
-        $node = new TreeNode('n1', 'some_type', ['status' => 'pending']);
-        $node->setClose('some_type_close', ['status' => 'done']);
+        $node = new TreeNode('n1', 'some_type', ['status' => 'pending'], 0.0, [], 'some_type_close', ['status' => 'done']);
 
         // Open line shows the open-side signal only; the change arrow is not on it.
         $this->assertStringContainsString('status=pending', $node->getDisplayLine());
@@ -280,8 +248,7 @@ final class TreeNodeTest extends TestCase
 
     public function testCloseLineKeepsTypeWhenNoSignalDiffers(): void
     {
-        $node = new TreeNode('n1', 'some_type', ['operation' => 'validate']);
-        $node->setClose('some_type_close', ['operation' => 'validate']);
+        $node = new TreeNode('n1', 'some_type', ['operation' => 'validate'], 0.0, [], 'some_type_close', ['operation' => 'validate']);
 
         $this->assertSame('some_type_close', $node->getCloseLine());
     }
@@ -295,48 +262,52 @@ final class TreeNodeTest extends TestCase
 
     public function testCloseLineShowsOutcomeTypeOfCacheScope(): void
     {
-        $node = new TreeNode('get_1', 'get', ['uri' => 'page://self/html/blog-posting']);
-        $node->setClose('cache_hit', ['layer' => 'resource']);
+        $node = new TreeNode('get_1', 'get', ['uri' => 'page://self/html/blog-posting'], 0.0, [], 'cache_hit', ['layer' => 'resource']);
 
         $this->assertSame('cache_hit layer=resource', $node->getCloseLine());
     }
 
     public function testStatusFailedWhenSuccessFalse(): void
     {
-        $node = new TreeNode('n1', 'some_type', ['operation' => 'charge']);
-        $node->setClose('some_type_close', ['success' => false]);
-        $node->status = 'Failed';
+        $node = new TreeNode('n1', 'some_type', ['operation' => 'charge'], 0.0, [], 'some_type_close', ['success' => false]);
 
-        $line = $node->getDisplayLine();
+        $this->assertSame('Failed', $node->status);
+        $this->assertStringContainsString(': Failed', $node->getDisplayLine());
+    }
 
-        $this->assertStringContainsString(': Failed', $line);
+    public function testStatusFailedWhenAChildFailed(): void
+    {
+        $failed = new TreeNode('c1', 'child', [], 0.0, [], 'child_close', ['error' => 'boom']);
+        $node = new TreeNode('n1', 'some_type', [], 0.0, [new TreeNode('e1', 'note', [], isEvent: true), $failed], 'some_type_close');
+
+        $this->assertSame('Failed', $node->status);
     }
 
     public function testStatusUnclosedWhenNoClose(): void
     {
-        $node = new TreeNode('n1', 'some_type', ['operation' => 'process']);
-        $node->status = 'unclosed';
+        $failed = new TreeNode('c1', 'child', [], 0.0, [], 'child_close', ['error' => 'boom']);
+        $node = new TreeNode('n1', 'some_type', ['operation' => 'process'], 0.0, [$failed]);
 
-        $line = $node->getDisplayLine();
-
-        $this->assertStringContainsString(': unclosed', $line);
+        $this->assertStringContainsString(': unclosed', $node->getDisplayLine());
     }
 
     public function testStatusSilentOnSuccess(): void
     {
-        $node = new TreeNode('n1', 'some_type', ['operation' => 'ok']);
-        $node->setClose('some_type_close', ['success' => true]);
-        // status stays ''
+        $node = new TreeNode('n1', 'some_type', ['operation' => 'ok'], 0.0, [], 'some_type_close', ['success' => true]);
 
-        $line = $node->getDisplayLine();
+        $this->assertStringNotContainsString(': ', $node->getDisplayLine());
+    }
 
-        $this->assertStringNotContainsString(': ', $line);
+    public function testOrphanCloseHasNoStatus(): void
+    {
+        $node = new TreeNode('n1', 'some_close', [], isOrphanClose: true);
+
+        $this->assertSame('some_close [orphan close]', $node->getDisplayLine());
     }
 
     public function testEventMarker(): void
     {
-        $node = new TreeNode('n1', 'http_request', ['method' => 'POST']);
-        $node->isEvent = true;
+        $node = new TreeNode('n1', 'http_request', ['method' => 'POST'], isEvent: true);
 
         $line = $node->getDisplayLine();
 
@@ -345,8 +316,7 @@ final class TreeNodeTest extends TestCase
 
     public function testNoEventMarkerByDefault(): void
     {
-        $node = new TreeNode('n1', 'some_type', []);
-        $node->setClose('some_type_close', []);
+        $node = new TreeNode('n1', 'some_type', [], 0.0, [], 'some_type_close', []);
 
         $line = $node->getDisplayLine();
 
@@ -362,14 +332,13 @@ final class TreeNodeTest extends TestCase
 
         $line = $node->getDisplayLine($config);
 
-        $this->assertSame('fake open=fake_open', $line);
+        $this->assertSame('fake open=fake_open : unclosed', $line);
         $this->assertStringNotContainsString('fromClass', $line);
     }
 
     public function testFormatterCanEmitMultilineDisplay(): void
     {
-        $node = new TreeNode('n1', 'fake_open', []);
-        $node->setClose('fake_close', []);
+        $node = new TreeNode('n1', 'fake_open', [], 0.0, [], 'fake_close', []);
         $registry = new FormatterRegistry();
         $registry->register('fake_open', new FakeFormatter());
         $config = new RenderConfig(false, 0.0, 5, false, $registry);
@@ -382,9 +351,7 @@ final class TreeNodeTest extends TestCase
 
     public function testFormattedLineKeepsTheStatusOnItsOpenLine(): void
     {
-        $node = new TreeNode('n1', 'fake_open', []);
-        $node->setClose('fake_close', []);
-        $node->status = 'Failed';
+        $node = new TreeNode('n1', 'fake_open', [], 0.0, [], 'fake_close', ['success' => false]);
         $registry = new FormatterRegistry();
         $registry->register('fake_open', new FakeFormatter());
         $config = new RenderConfig(false, 0.0, 5, false, $registry);
@@ -396,8 +363,7 @@ final class TreeNodeTest extends TestCase
 
     public function testFormattedLineKeepsTheEventMarker(): void
     {
-        $node = new TreeNode('n1', 'fake_open', []);
-        $node->isEvent = true;
+        $node = new TreeNode('n1', 'fake_open', [], isEvent: true);
         $registry = new FormatterRegistry();
         $registry->register('fake_open', new FakeFormatter());
         $config = new RenderConfig(false, 0.0, 5, false, $registry);

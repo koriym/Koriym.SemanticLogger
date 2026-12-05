@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger\Stree;
 
+use Koriym\SemanticLogger\Stree\Exception\RuntimeException;
 use Koriym\SemanticLogger\Stree\Exception\SchemaDirNotFound;
 use Koriym\SemanticLogger\Stree\Exception\SchemaDirWithoutSnapshot;
 use Koriym\SemanticLogger\Stree\Exception\SnapshotWithThreshold;
@@ -14,16 +15,14 @@ final class RenderConfig
 {
     /**
      * @param bool                   $showFullTree  Show full tree with all context keys as leaves
-     * @param float                  $timeThreshold Minimum execution time to display (in seconds)
-     * @param int                    $maxLines      Maximum lines for multi-line data (default: 5, 0 = no limit)
+     * @param float                  $timeThreshold Show only the nodes that took at least this many seconds, with their ancestors (0 = all)
+     * @param int                    $maxLines      Lines shown of a multi-line value in the full tree (0 = no limit)
      * @param bool                   $showValues    Opt-in flag for formatters that may render values (default: false)
      * @param FormatterRegistry|null $formatters    Optional registry of per-type formatters (overrides SignalExtractor)
      * @param bool                   $snapshot      Omit per-run values (execution times, close profiles) so the same operation renders byte-identical output; formatters should honor it too
      * @param string|null            $schemaDir     Context schemas whose `"x-volatile": true` values render as `[volatile]` in snapshot output
      *
-     * @throws SnapshotWithThreshold
-     * @throws SchemaDirWithoutSnapshot
-     * @throws SchemaDirNotFound
+     * @throws RuntimeException An option combination that cannot be rendered, or a schema directory that does not exist.
      *
      * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
      */

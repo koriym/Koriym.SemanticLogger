@@ -6,6 +6,8 @@ namespace Koriym\SemanticLogger\Stree\Exception;
 
 /**
  * Message format: the schema directory
+ *
+ * @internal
  */
 final class SchemaDirNotFound extends RuntimeException
 {

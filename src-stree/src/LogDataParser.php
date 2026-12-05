@@ -12,7 +12,6 @@ use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_values;
-use function count;
 use function file_get_contents;
 use function is_array;
 use function is_file;
@@ -23,9 +22,9 @@ use function is_string;
 use function json_decode;
 
 /**
- * Builds the render tree from the public log shape. A log with exactly one
- * root open and no orphan close renders from that open; anything else gets a
- * synthetic forest root so every root entry sits flush-left.
+ * Builds the render trees from the public log shape, one per root record.
+ *
+ * @internal
  */
 final class LogDataParser
 {
@@ -46,8 +45,12 @@ final class LogDataParser
     ) {
     }
 
-    /** @param array<array-key, mixed> $logData */
-    public function parseLogData(array $logData): TreeNode
+    /**
+     * @param array<array-key, mixed> $logData
+     *
+     * @return list<TreeNode> The root records, in recorded order
+     */
+    public function parseLogData(array $logData): array
     {
         $this->orphanCloseSequence = 0;
         $this->types = $this->typesOf($logData);
@@ -56,32 +59,12 @@ final class LogDataParser
             throw new RuntimeException('Invalid log data: missing log section');
         }
 
-        $rootItems = $this->arrayItems($logData['log']);
-        $hasOrphan = false;
-        foreach ($rootItems as $rootItem) {
-            if ($this->isOrphan($rootItem)) {
-                $hasOrphan = true;
-                break;
-            }
+        $roots = [];
+        foreach ($this->arrayItems($logData['log']) as $rootItem) {
+            $roots[] = $this->isOrphan($rootItem) ? $this->createOrphanCloseNode($rootItem) : $this->parseEntry($rootItem);
         }
 
-        if (count($rootItems) === 1 && ! $hasOrphan && $this->isInterval($rootItems[0])) {
-            return $this->parseOpen($rootItems[0], null);
-        }
-
-        $forestRoot = TreeNode::synthetic('__forest__', '__forest__', []);
-        foreach ($rootItems as $rootItem) {
-            if ($this->isOrphan($rootItem)) {
-                $forestRoot->addChild($this->createOrphanCloseNode($rootItem, $forestRoot));
-                continue;
-            }
-
-            $forestRoot->addChild(
-                $this->isInterval($rootItem) ? $this->parseOpen($rootItem, $forestRoot) : $this->parseEvent($rootItem, $forestRoot),
-            );
-        }
-
-        return $forestRoot;
+        return $roots;
     }
 
     /**
@@ -116,74 +99,64 @@ final class LogDataParser
         return array_key_exists('openId', $entry);
     }
 
-    /** @param list<array<string, mixed>> $entries */
-    private function attachChildren(TreeNode $node, array $entries): void
+    /** @param array<string, mixed> $entry */
+    private function parseEntry(array $entry): TreeNode
     {
-        foreach ($entries as $entry) {
-            $node->addChild($this->isInterval($entry) ? $this->parseOpen($entry, $node) : $this->parseEvent($entry, $node));
-        }
+        return $this->isInterval($entry) ? $this->parseOpen($entry) : $this->parseEvent($entry);
     }
 
     /** @param array<string, mixed> $entry */
-    private function parseOpen(array $entry, TreeNode|null $parent): TreeNode
+    private function parseOpen(array $entry): TreeNode
     {
         $context = $this->contextOf($entry);
-        $node = new TreeNode(
-            self::stringifyScalar($entry['id'] ?? null, 'unknown'),
-            self::stringifyScalar($entry['type'] ?? null, 'unknown'),
-            $context,
-            $this->extractExecutionTime($context),
-            $parent,
-        );
-
+        $children = [];
         if (array_key_exists('log', $entry) && is_array($entry['log'])) {
-            $this->attachChildren($node, $this->arrayItems($entry['log']));
+            foreach ($this->arrayItems($entry['log']) as $child) {
+                $children[] = $this->parseEntry($child);
+            }
         }
 
-        if (array_key_exists('close', $entry) && is_array($entry['close'])) {
-            /** @var array<string, mixed> $closeEntry */
-            $closeEntry = $entry['close'];
-            $node->setClose(
-                self::stringifyScalar($closeEntry['type'] ?? null, 'unknown'),
-                $this->contextOf($closeEntry),
-                $this->profileOf($closeEntry),
-            );
-        }
+        $close = array_key_exists('close', $entry) && is_array($entry['close']) ? $this->normalizeMap($entry['close']) : null;
 
-        return $node;
+        return new TreeNode(
+            $this->stringifyScalar($entry['id'] ?? null, 'unknown'),
+            $this->stringifyScalar($entry['type'] ?? null, 'unknown'),
+            $context,
+            $this->extractExecutionTime($context),
+            $children,
+            $close === null ? null : $this->stringifyScalar($close['type'] ?? null, 'unknown'),
+            $close === null ? [] : $this->contextOf($close),
+            $close === null ? [] : $this->profileOf($close),
+        );
     }
 
     /** @param array<string, mixed> $entry */
-    private function parseEvent(array $entry, TreeNode $parent): TreeNode
+    private function parseEvent(array $entry): TreeNode
     {
         $context = $this->contextOf($entry);
-        $node = new TreeNode(
-            self::stringifyScalar($entry['id'] ?? null, 'unknown'),
-            self::stringifyScalar($entry['type'] ?? null, 'unknown'),
+
+        return new TreeNode(
+            $this->stringifyScalar($entry['id'] ?? null, 'unknown'),
+            $this->stringifyScalar($entry['type'] ?? null, 'unknown'),
             $context,
             $this->extractExecutionTime($context),
-            $parent,
+            isEvent: true,
         );
-        $node->isEvent = true;
-
-        return $node;
     }
 
     /** @param array<string, mixed> $closeEntry */
-    private function createOrphanCloseNode(array $closeEntry, TreeNode $parent): TreeNode
+    private function createOrphanCloseNode(array $closeEntry): TreeNode
     {
         $context = $this->contextOf($closeEntry);
-        $node = new TreeNode(
+
+        return new TreeNode(
             $this->orphanCloseId($closeEntry['id'] ?? null),
-            self::stringifyScalar($closeEntry['type'] ?? null, 'unknown'),
+            $this->stringifyScalar($closeEntry['type'] ?? null, 'unknown'),
             $context,
             $this->extractExecutionTime($context),
-            $parent,
+            closeProfile: $this->profileOf($closeEntry),
+            isOrphanClose: true,
         );
-        $node->isOrphanClose = true;
-        $node->closeProfile = $this->profileOf($closeEntry);
-
-        return $node;
     }
 
     private function orphanCloseId(mixed $id): string
@@ -248,7 +221,7 @@ final class LogDataParser
         }
 
         /** @var mixed $schemaUrl */
-        $schemaUrl = $entry['schemaUrl'] ?? $this->types[self::stringifyScalar($entry['type'] ?? null, '')] ?? null;
+        $schemaUrl = $entry['schemaUrl'] ?? $this->types[$this->stringifyScalar($entry['type'] ?? null, '')] ?? null;
         if (! is_string($schemaUrl)) {
             return null;
         }
@@ -323,7 +296,6 @@ final class LogDataParser
     /** @param array<string, mixed> $context */
     private function extractExecutionTime(array $context): float
     {
-        // Try different possible time fields
         $timeFields = [
             'executionTime',
             'responseTime',
@@ -345,7 +317,7 @@ final class LogDataParser
         return 0.0;
     }
 
-    private static function stringifyScalar(mixed $value, string $default): string
+    private function stringifyScalar(mixed $value, string $default): string
     {
         return is_scalar($value) ? (string) $value : $default;
     }

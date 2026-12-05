@@ -103,7 +103,8 @@ koriym/semantic-logger is a type-safe structured logging library with JSON schem
 - Lives as its own composer package (`koriym/stree`, namespace `Koriym\SemanticLogger\Stree`) under `src-stree/`, merged into the root autoload; `subtree split`-able to a standalone Packagist package later
 - `TreeRenderer` implements the core `Koriym\SemanticLogger\LogRendererInterface`, so `$log->render(new TreeRenderer())` works via double dispatch
 - `FormatterRegistry` / `NodeFormatterInterface` let context types register custom value formatting
-- `SignalExtractor`, `RenderConfig`, `TreeRenderer`, `TreeNode`, `LogDataParser` handle parsing and rendering
+- `LogDataParser` builds the immutable `TreeNode` tree bottom-up (children and close are constructor arguments); `SignalExtractor` compresses a context to one line; no node type gets special rendering without a registered formatter
+- Public: `TreeRenderer`, `RenderConfig`, `FormatterRegistry` (`get()` is `@internal`), `NodeFormatterInterface`, `TreeNode`, `Exception\RuntimeException`; `StreeCommand`, `LogDataParser`, `SignalExtractor` and the exceptions that extend `RuntimeException` are `@internal`
 
 **Profiler value objects** (`src/Profiler/`)
 - `OperationProfile` aggregates per-operation profiler artifacts (wallTime + XHProf / Xdebug segments)

@@ -59,6 +59,7 @@ final class FormatterRegistry
         $this->map[$type] = $formatter;
     }
 
+    /** @internal */
     public function get(string $type): NodeFormatterInterface|null
     {
         return $this->map[$type] ?? null;

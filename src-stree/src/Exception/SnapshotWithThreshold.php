@@ -11,6 +11,8 @@ namespace Koriym\SemanticLogger\Stree\Exception;
  * between runs. The CLI rejects `--threshold=0ms` too. Drop the threshold for snapshot tests.
  *
  * Message format: the threshold in seconds
+ *
+ * @internal
  */
 final class SnapshotWithThreshold extends RuntimeException
 {

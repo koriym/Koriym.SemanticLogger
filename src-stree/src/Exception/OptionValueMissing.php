@@ -8,6 +8,8 @@ namespace Koriym\SemanticLogger\Stree\Exception;
  * A CLI option that takes a value was the last argument.
  *
  * Message format: the option name
+ *
+ * @internal
  */
 final class OptionValueMissing extends RuntimeException
 {
