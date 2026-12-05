@@ -68,29 +68,6 @@ namespace Koriym\SemanticLogger;
  *     diagnostic: DiagnosticData|null
  * }
  *
- * Serialized log entry types
- * @psalm-type EventEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     openId?: OperationId
- * }
- * @psalm-type CloseEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     openId: OperationId,
- *     profile?: OperationProfileData
- * }
- * @psalm-type OpenEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     parentId?: OperationId
- * }
  * @psalm-type PublicClose = array{
  *     id: OperationId,
  *     type: LogType,

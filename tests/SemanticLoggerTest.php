@@ -620,6 +620,35 @@ final class SemanticLoggerTest extends TestCase
         $this->assertContains(CoreSchema::TRUNCATED_TYPE, array_column($log, 'type'));
     }
 
+    public function testOpenIsDroppedWhenSerializationFillsTheLog(): void
+    {
+        $logger = new SemanticLogger(1);
+
+        $openId = $logger->open(new ReenteringContext(static function () use ($logger): void {
+            $logger->event(new FakeContext('recorded while opening'));
+        }));
+        $logger->close(new FakeContext('end'), $openId);
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame([FakeContext::TYPE, CoreSchema::TRUNCATED_TYPE], array_column($log, 'type'));
+        $this->assertSame(2, $log[1]['context']['dropped'], 'the open and its close');
+        $this->assertSame(ReenteringContext::TYPE, $log[1]['context']['firstDroppedType']);
+    }
+
+    public function testEventIsDroppedWhenSerializationFillsTheLog(): void
+    {
+        $logger = new SemanticLogger(1);
+
+        $logger->event(new ReenteringContext(static function () use ($logger): void {
+            $logger->event(new FakeContext('recorded while serializing'));
+        }));
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame([FakeContext::TYPE, CoreSchema::TRUNCATED_TYPE], array_column($log, 'type'));
+        $this->assertSame(1, $log[1]['context']['dropped']);
+        $this->assertSame(ReenteringContext::TYPE, $log[1]['context']['firstDroppedType']);
+    }
+
     public function testRejectedCloseKeepsTheSerializationFailure(): void
     {
         $logger = new SemanticLogger();

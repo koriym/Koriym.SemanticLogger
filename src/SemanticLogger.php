@@ -72,15 +72,15 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     #[Override]
     public function open(AbstractContext $context): string
     {
+        if ($this->isFull()) {
+            return $this->dropOpen($context);
+        }
+
         // Freezing runs the context's jsonSerialize(), which may reenter this
         // logger, so every state read comes after it.
-        $frozen = $this->isFull() ? null : $this->freeze($context, 'open');
-        if ($frozen === null || $this->isFull()) {
-            $type = $this->contextFreezer->typeOf($context);
-            $this->unrecordedDepth++;
-            $this->drop($type);
-
-            return $this->nextId($type);
+        $frozen = $this->freeze($context, 'open');
+        if ($this->isFull()) {
+            return $this->dropOpen($context);
         }
 
         $operationId = $this->nextId($frozen['type']);
@@ -106,9 +106,15 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     #[Override]
     public function event(AbstractContext $context): void
     {
-        $frozen = $this->isFull() ? null : $this->freeze($context, 'event');
-        if ($frozen === null || $this->isFull()) {
-            $this->drop($this->contextFreezer->typeOf($context));
+        if ($this->isFull()) {
+            $this->dropEvent($context);
+
+            return;
+        }
+
+        $frozen = $this->freeze($context, 'event');
+        if ($this->isFull()) {
+            $this->dropEvent($context);
 
             return;
         }
@@ -321,6 +327,21 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         }
 
         return false;
+    }
+
+    /** @return string An id for the caller to pass to close(); it names no record. */
+    private function dropOpen(AbstractContext $context): string
+    {
+        $type = $this->contextFreezer->typeOf($context);
+        $this->unrecordedDepth++;
+        $this->drop($type);
+
+        return $this->nextId($type);
+    }
+
+    private function dropEvent(AbstractContext $context): void
+    {
+        $this->drop($this->contextFreezer->typeOf($context));
     }
 
     private function drop(string $type): void

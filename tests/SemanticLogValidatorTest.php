@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
+use function chmod;
 use function file_exists;
 use function file_put_contents;
 use function implode;
 use function is_dir;
+use function is_readable;
 use function json_encode;
 use function mkdir;
 use function rmdir;
@@ -737,6 +740,136 @@ JSON,
         $this->writeLog([]);
 
         $this->assertViolation('/log/');
+    }
+
+    public function testValidateThrowsWhenLogFileIsMissing(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Log file not found');
+
+        (new SemanticLogValidator())->validate($this->fixtureDirectory . '/missing.json', $this->schemaDirectory);
+    }
+
+    public function testValidateThrowsWhenSchemaDirectoryIsMissing(): void
+    {
+        $this->writeLog(['log' => []]);
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Schema directory not found');
+
+        (new SemanticLogValidator())->validate($this->logFile, $this->fixtureDirectory . '/missing');
+    }
+
+    public function testValidateThrowsWhenLogFileIsUnreadable(): void
+    {
+        $this->writeLog(['log' => []]);
+        chmod($this->logFile, 0);
+        if (is_readable($this->logFile)) {
+            $this->markTestSkipped('File permissions are not enforced for this user.');
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Cannot read log file');
+
+        @(new SemanticLogValidator())->validate($this->logFile, $this->schemaDirectory);
+    }
+
+    /** @dataProvider provideNonObjectLogs */
+    public function testValidateThrowsWhenLogIsNotAJsonObject(string $json, string $message): void
+    {
+        file_put_contents($this->logFile, $json);
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        (new SemanticLogValidator())->validate($this->logFile, $this->schemaDirectory);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function provideNonObjectLogs(): array
+    {
+        return [
+            'malformed' => ['{', 'Invalid JSON in log file'],
+            'list' => ['[]', 'Log data must be an object'],
+            'scalar' => ['1', 'Log data must be an object'],
+        ];
+    }
+
+    public function testValidateRejectsNonObjectRecords(): void
+    {
+        $this->writeLog(['log' => ['broken', $this->openEntry(['log' => ['broken']])]]);
+
+        $this->assertViolation('/root: .* at \'log\[0\]\'/');
+        $this->assertViolation('/root: .* at \'log\[1\]\.log\[0\]\'/');
+    }
+
+    public function testValidateRejectsNonStringId(): void
+    {
+        $this->writeLog(['log' => [$this->openEntry(['id' => 1])]]);
+
+        $this->assertViolation('/root: .* at \'log\[0\]\.id\'/');
+    }
+
+    public function testValidateRejectsRecordWithoutType(): void
+    {
+        $entry = $this->openEntry();
+        unset($entry['type']);
+        $this->writeLog(['log' => [$entry]]);
+
+        $this->assertViolation('/root: .*type/');
+    }
+
+    public function testValidateRejectsNonStringType(): void
+    {
+        $this->writeLog(['log' => [$this->openEntry(['type' => 1])]]);
+
+        $this->assertViolation('/log\[0\].*type/');
+    }
+
+    public function testValidateRejectsEmptySchemaUrl(): void
+    {
+        $this->writeLog(['log' => [$this->openEntry(['schemaUrl' => ''])]]);
+
+        $this->assertViolation('/\\[log\\[0\\]\\] Invalid context schemaUrl:  \\(must be/');
+    }
+
+    public function testValidateRejectsNonObjectContext(): void
+    {
+        $this->writeLog(['log' => [$this->openEntry(['context' => 'broken'])]]);
+
+        $this->assertViolation('/interval log\[0\]: invalid context structure/');
+    }
+
+    public function testValidateRejectsCoreDiagnosticWithNonObjectContext(): void
+    {
+        $this->writeLog([
+            'log' => [
+                [
+                    'id' => 'semantic_logger_error_1',
+                    'type' => 'semantic_logger_error',
+                    'schemaUrl' => 'https://koriym.github.io/Koriym.SemanticLogger/schemas/semantic-logger-error.json',
+                    'context' => 'broken',
+                ],
+            ],
+        ]);
+
+        $this->assertViolation('/point log\[0\]: invalid context structure/');
+    }
+
+    public function testTruncationWarningMarksUnreadableCountsAsUnknown(): void
+    {
+        $this->writeLog([
+            'log' => [
+                [
+                    'id' => 'semantic_logger_truncated_1',
+                    'type' => 'semantic_logger_truncated',
+                    'schemaUrl' => 'https://koriym.github.io/Koriym.SemanticLogger/schemas/semantic-logger-truncated.json',
+                    'context' => ['limit' => 'many'],
+                ],
+            ],
+        ]);
+
+        $result = (new SemanticLogValidator())->validate($this->logFile, $this->schemaDirectory);
+
+        $this->assertSame(['point log[0]: log truncated (? records not recorded after the ?-record limit)'], $result->warnings);
     }
 
     private function assertValid(): ValidationResult

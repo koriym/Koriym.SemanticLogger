@@ -110,7 +110,7 @@ koriym/semantic-logger is a type-safe structured logging library with JSON schem
 - `PhpProfile`, `XdebugTrace`, `XHProfResult` are immutable value objects for individual artifacts
 
 **Types.php** (`src/Types.php`)
-- Central catalog of `@psalm-type` / `@phpstan-type` aliases (ContextData, LogRecordList, OpenEntryArray, PublicRecord, PublicClose, SchemaLinks, OperationProfileData, etc.)
+- Central catalog of `@psalm-type` / `@phpstan-type` aliases (ContextData, LogRecordList, PublicRecord, PublicClose, SchemaLinks, OperationProfileData, etc.)
 - Not instantiable; import with `@psalm-import-type` / `@phpstan-import-type`. See `skills/php-domain-types/SKILL.md` for the policy.
 
 ### Key Architectural Patterns

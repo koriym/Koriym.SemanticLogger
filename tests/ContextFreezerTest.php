@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+use JsonSerializable;
 use PHPUnit\Framework\TestCase;
 
 final class ContextFreezerTest extends TestCase
@@ -53,5 +54,43 @@ final class ContextFreezerTest extends TestCase
         $this->assertSame(0.0, $zero['context']['durationMs']);
         $this->assertIsFloat($whole['context']['durationMs']);
         $this->assertSame(2250.0, $whole['context']['durationMs']);
+    }
+
+    public function testListFromJsonSerializeFallsBackToPublicProperties(): void
+    {
+        $context = new class extends AbstractContext implements JsonSerializable {
+            public const TYPE = 'list_serializing_context';
+            public const SCHEMA_URL = 'https://example.com/schemas/list-serializing.json';
+
+            public string $name = 'alice';
+
+            /** @return list<string> */
+            public function jsonSerialize(): array
+            {
+                return ['a', 'b'];
+            }
+        };
+
+        $this->assertSame(['name' => 'alice'], (new ContextFreezer())->freezeData($context));
+    }
+
+    public function testObjectEncodingToAScalarFreezesToAnEmptyContext(): void
+    {
+        $context = new class extends AbstractContext implements JsonSerializable {
+            public const TYPE = 'scalar_object_context';
+            public const SCHEMA_URL = 'https://example.com/schemas/scalar-object.json';
+
+            public function jsonSerialize(): JsonSerializable
+            {
+                return new class implements JsonSerializable {
+                    public function jsonSerialize(): int
+                    {
+                        return 1;
+                    }
+                };
+            }
+        };
+
+        $this->assertSame([], (new ContextFreezer())->freezeData($context));
     }
 }

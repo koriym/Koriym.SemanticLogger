@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 final class OpenEntryTest extends TestCase
 {
-    public function testRootEntryOmitsParentId(): void
+    public function testRootEntryHasNoParentId(): void
     {
         $entry = new OpenEntry(
             'simple_entry_1',
@@ -23,16 +23,9 @@ final class OpenEntryTest extends TestCase
         $this->assertSame('hello', $entry->context['message']);
         $this->assertSame(42, $entry->context['value']);
         $this->assertNull($entry->parentId);
-
-        $this->assertSame([
-            'id' => 'simple_entry_1',
-            'type' => 'simple_entry',
-            'schemaUrl' => 'https://example.com/simple.json',
-            'context' => ['message' => 'hello', 'value' => 42],
-        ], $entry->toArray());
     }
 
-    public function testNestedEntryEmitsParentId(): void
+    public function testNestedEntryKeepsParentId(): void
     {
         $child = new OpenEntry(
             'child_entry_1',
@@ -43,19 +36,5 @@ final class OpenEntryTest extends TestCase
         );
 
         $this->assertSame('parent_entry_1', $child->parentId);
-        $this->assertSame([
-            'id' => 'child_entry_1',
-            'type' => 'child_entry',
-            'schemaUrl' => 'https://example.com/child.json',
-            'context' => ['which' => 1],
-            'parentId' => 'parent_entry_1',
-        ], $child->toArray());
-    }
-
-    public function testJsonSerializeMatchesToArray(): void
-    {
-        $entry = new OpenEntry('a_1', 'a', 'https://example.com/a.json', ['x' => 1], 'root_1');
-
-        $this->assertSame($entry->toArray(), $entry->jsonSerialize());
     }
 }
