@@ -18,7 +18,7 @@ final class LogSessionTest extends TestCase
         $session = new LogJson(self::SCHEMA, [$this->open('test_1'), $this->close('close_1', 'test_1')]);
 
         $this->assertSame(self::SCHEMA, $session->schemaUrl);
-        $this->assertCount(2, $session->records);
+        $this->assertFalse($session->isEmpty());
 
         $array = $session->toArray();
         $this->assertSame(self::SCHEMA, $array['$schema']);
@@ -212,7 +212,7 @@ final class LogSessionTest extends TestCase
             {
                 $this->received = $log;
 
-                return 'rendered:' . $log->records[0]->id;
+                return 'rendered:' . $log->toArray()['log'][0]['id'];
             }
         };
 

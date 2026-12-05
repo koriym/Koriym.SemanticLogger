@@ -16,8 +16,6 @@ use function end;
 use function uniqid;
 
 /**
- * @psalm-import-type LogRecordList from Types
- * @psalm-import-type OperationProfilesById from Types
  * @psalm-import-type SchemaLinks from Types
  * @psalm-import-type WallTimesByOperationId from Types
  * @psalm-import-type XdebugSegmentsByOperationId from Types
@@ -147,11 +145,7 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
                 $operations[$id] = $profile;
             }
 
-            return new LogJson(
-                $logJson->schemaUrl,
-                $this->attachProfiles($logJson->records, $operations),
-                $logJson->links,
-            );
+            return $logJson->withProfiles($operations);
         } finally {
             // Best-effort cleanup: stop anything still running so it does not
             // leak into the next request. Xdebug/XHProf can be start/stop'd
@@ -173,29 +167,6 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
             $this->activeXhprof = null;
             $this->unprofiledDepth = 0;
         }
-    }
-
-    /**
-     * @param LogRecordList         $records
-     * @param OperationProfilesById $operations
-     *
-     * @return LogRecordList
-     */
-    private function attachProfiles(array $records, array $operations): array
-    {
-        $result = [];
-        foreach ($records as $record) {
-            if (! $record instanceof CloseEntry) {
-                $result[] = $record;
-
-                continue;
-            }
-
-            $profile = $operations[$record->openId] ?? null;
-            $result[] = $profile === null ? $record : $record->withProfile($profile);
-        }
-
-        return $result;
     }
 
     private function startNewSegment(): void

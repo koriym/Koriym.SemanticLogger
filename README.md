@@ -80,7 +80,7 @@ final class ProcessResultContext extends AbstractContext
 }
 ```
 
-The recorded context data is the JSON representation of the context: public properties by default, or the `jsonSerialize()` result when the context implements `JsonSerializable` and that result is a string-keyed array or an object. Other return shapes fall back to public properties. A context that cannot be serialized is replaced by a core-owned placeholder entry, so one bad context never loses the session.
+The recorded context data is the JSON representation of the context: public properties by default, or the `jsonSerialize()` result when the context implements `JsonSerializable` and that result is a string-keyed array or an object. Other return shapes fall back to public properties. A context that cannot be serialized is replaced by a core-owned placeholder entry, so one bad context never loses the session. Freezing follows `json_encode()` semantics all the way down: a nested object contributes its public properties or its `JsonSerializable` result, so one with only private properties freezes to `{}`; required fields are enforced by the context's JSON Schema, not by the logger.
 
 ### 2. Log a Workflow
 

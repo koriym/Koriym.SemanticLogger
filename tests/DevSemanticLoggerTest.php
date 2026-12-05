@@ -10,9 +10,7 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use RuntimeException;
 
-use function array_filter;
 use function array_keys;
-use function array_values;
 use function file_put_contents;
 use function is_array;
 use function is_float;
@@ -192,13 +190,15 @@ final class DevSemanticLoggerTest extends TestCase
         $this->logger->close(new FakeContext('done'), $id2);
         $second = $this->logger->flush();
 
-        $firstCloses = array_values(array_filter($first->records, static fn ($record): bool => $record instanceof CloseEntry));
-        $secondCloses = array_values(array_filter($second->records, static fn ($record): bool => $record instanceof CloseEntry));
+        $firstLog = $first->toArray()['log'];
+        $secondLog = $second->toArray()['log'];
 
-        $this->assertCount(1, $firstCloses);
-        $this->assertCount(1, $secondCloses);
-        $this->assertSame($id1, $firstCloses[0]->openId);
-        $this->assertSame($id2, $secondCloses[0]->openId);
+        $this->assertCount(1, $firstLog);
+        $this->assertCount(1, $secondLog);
+        $this->assertSame($id1, $firstLog[0]['id']);
+        $this->assertSame($id2, $secondLog[0]['id']);
+        $this->assertArrayHasKey('close', $firstLog[0]);
+        $this->assertArrayHasKey('close', $secondLog[0]);
     }
 
     public function testDevStateIsResetEvenWhenInnerFlushThrows(): void

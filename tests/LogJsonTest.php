@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+use JsonSerializable;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
@@ -33,6 +34,38 @@ final class LogJsonTest extends TestCase
         $logger->event(new PrivateOnlyContext());
 
         $this->assertStringContainsString('"context":{}', json_encode($logger->flush(), JSON_THROW_ON_ERROR));
+    }
+
+    public function testSequentialKeyContextIsEncodedAsJsonObject(): void
+    {
+        $logger = new SemanticLogger();
+        $logger->event(new class extends AbstractContext implements JsonSerializable {
+            public const TYPE = 'sequential_key_context';
+            public const SCHEMA_URL = 'https://example.com/schemas/sequential-key.json';
+
+            public function jsonSerialize(): mixed
+            {
+                return (object) ['0' => 'a', '1' => 'b'];
+            }
+        });
+        $log = $logger->flush();
+
+        $this->assertStringContainsString('"context":{"0":"a","1":"b"}', json_encode($log, JSON_THROW_ON_ERROR));
+        $this->assertSame(['a', 'b'], $log->toArray()['log'][0]['context']);
+    }
+
+    public function testAssociativeContextStaysAnArrayInJsonSerialize(): void
+    {
+        $logger = new SemanticLogger();
+        $openId = $logger->open(new FakeContext('save', 1));
+        $logger->close(new FakeContext('saved', 2), $openId);
+
+        $log = $logger->flush();
+        $interval = $log->toArray()['log'][0];
+
+        $this->assertSame(['message' => 'save', 'value' => 1], $interval['context']);
+        $this->assertSame(['message' => 'saved', 'value' => 2], $interval['close']['context'] ?? null);
+        $this->assertSame($log->toArray(), $log->jsonSerialize());
     }
 
     public function testMutatingToArrayResultLeavesTheLogUntouched(): void
