@@ -22,7 +22,7 @@ use function uniqid;
  * @psalm-import-type XdebugSegmentsByOperationId from Types
  * @psalm-import-type XhprofSegmentsByOperationId from Types
  */
-final class DevSemanticLogger implements SemanticLoggerInterface
+final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareInterface
 {
     /** @var array<string, PhpProfile> */
     private array $startedPhp = [];
@@ -99,6 +99,17 @@ final class DevSemanticLogger implements SemanticLoggerInterface
     public function event(AbstractContext $context): void
     {
         $this->inner->event($context);
+    }
+
+    /** Falls back to the opens this wrapper tracked when the inner logger cannot tell. */
+    #[Override]
+    public function isTopLevel(): bool
+    {
+        if ($this->inner instanceof TopLevelAwareInterface) {
+            return $this->inner->isTopLevel();
+        }
+
+        return $this->openStack === [];
     }
 
     /** @param SchemaLinks $links */
