@@ -12,7 +12,6 @@ namespace Koriym\SemanticLogger;
  *
  * Core scalar and map types
  * @psalm-type ContextData = array<string, mixed>
- * @psalm-type JsonMap = array<string, mixed>
  * @psalm-type SchemaUrl = string
  * @psalm-type LogType = string
  * @psalm-type OperationId = string
@@ -48,7 +47,6 @@ namespace Koriym\SemanticLogger;
  * @psalm-type OperationIdSet = array<OperationId, true>
  * @psalm-type ParentByOpenId = array<OperationId, OperationId>
  * @psalm-type TypeCounts = array<LogType, int>
- * @psalm-type SchemaTypeMap = array<LogType, string>
  * @psalm-type DiagnosticCode = 'context_serialization_failed'|'close_without_open'|'close_id_mismatch'|'unclosed_at_flush'
  * @psalm-type DiagnosticData = array{
  *     code: DiagnosticCode,
@@ -70,29 +68,6 @@ namespace Koriym\SemanticLogger;
  *     diagnostic: DiagnosticData|null
  * }
  *
- * Serialized log entry types
- * @psalm-type EventEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     openId?: OperationId
- * }
- * @psalm-type CloseEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     openId: OperationId,
- *     profile?: OperationProfileData
- * }
- * @psalm-type OpenEntryArray = array{
- *     type: LogType,
- *     id: OperationId,
- *     schemaUrl: SchemaUrl,
- *     context: ContextData,
- *     parentId?: OperationId
- * }
  * @psalm-type PublicClose = array{
  *     id: OperationId,
  *     type: LogType,
@@ -117,6 +92,8 @@ namespace Koriym\SemanticLogger;
  * }
  *
  * @phpcs:enable
+ *
+ * @internal
  */
 final class Types
 {

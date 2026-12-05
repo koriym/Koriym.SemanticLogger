@@ -31,7 +31,10 @@
             ],
             "Koriym\\SemanticLogger\\Stree\\": "src-stree/tests/",
             "Koriym\\SemanticLogger\\Experimental\\": "tests/experimental/"
-        }
+        },
+        "classmap": [
+            "demo/DynamicSchemaGenerator.php"
+        ]
     },
     "bin": [
         "bin/validate-semantic-log.php",

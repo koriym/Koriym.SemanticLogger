@@ -214,25 +214,25 @@ A runnable end-to-end example lives under `demo/` (see `demo/run.php`, `demo/e-c
 
 ## Development Logs
 
-Use `DevLogger` to write logs to disk during development:
+`flush()` returns a `LogJson`; encode it and write it wherever you keep development logs:
 
 ```php
-use Koriym\SemanticLogger\DevLogger;
 use Koriym\SemanticLogger\SemanticLogger;
 
 $semanticLogger = new SemanticLogger();
-$devLogger = new DevLogger(__DIR__ . '/var/log');
 
 $operationId = $semanticLogger->open(new ProcessContext('data import'));
 $semanticLogger->event(new ProcessEventContext('processing started'));
 $semanticLogger->close(new ProcessResultContext('success'), $operationId);
 
-$devLogger->log($semanticLogger);
+$log = $semanticLogger->flush();
+if (! $log->isEmpty()) {
+    // var/log must already exist
+    file_put_contents(__DIR__ . '/var/log/semantic-dev.json', json_encode($log, JSON_PRETTY_PRINT));
+}
 ```
 
-Each call writes a file named `semantic-dev-<timestamp>-<pid>-<uniqid>.json` (microsecond timestamp, PID, and `uniqid()` suffix) to the given directory, or to `sys_get_temp_dir()` when no directory is passed.
-
-`DevLogger` writes the same public JSON shape returned by `flush()`, which works naturally with `stree`.
+The file holds the public JSON shape, which works naturally with `stree`.
 
 ## Profiling (XHProf / Xdebug)
 
@@ -262,7 +262,7 @@ When XHProf and/or Xdebug are enabled, each `close` gains a `profile` object wit
 }
 ```
 
-Segments are attributed only to the operation they ran inside — the parent's profile pauses while a child is open. No extensions required to use the logger itself; `DevSemanticLogger` simply skips profile attachment when XHProf / Xdebug are not loaded.
+Segments are attributed only to the operation they ran inside — the parent's profile pauses while a child is open. A session profiles its first 1000 operations; later ones pass through without profiling: they are logged without a `profile`, and their work stays in the segment of the profiled operation they run inside. No extensions required to use the logger itself; `DevSemanticLogger` simply skips profile attachment when XHProf / Xdebug are not loaded.
 
 ## Validate Semantic Logs
 
@@ -275,9 +275,14 @@ The envelope (root log) is always validated against the bundled `docs/schemas/se
 ```php
 use Koriym\SemanticLogger\SemanticLogValidator;
 
-$validator = new SemanticLogValidator();
-$validator->validate('path/to/semantic-log.json', 'path/to/context-schemas');
+$result = (new SemanticLogValidator())->validate('path/to/semantic-log.json', 'path/to/context-schemas');
+
+$result->isValid();          // no violations
+$result->diagnostics === []; // no logger-recorded diagnostics
+$result->violations;         // list<string>, also ->diagnostics and ->warnings
 ```
+
+`validate()` prints nothing. It throws `InvalidArgumentException` when the log file cannot be read, the schema directory does not exist, or the log is not a JSON object. A schema file that cannot be read is reported as a violation.
 
 Validation checks:
 

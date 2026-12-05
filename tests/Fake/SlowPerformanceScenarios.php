@@ -20,12 +20,18 @@ require_once __DIR__ . '/ComplexWebRequestContexts.php';
 class SlowPerformanceScenarios
 {
     private SemanticLogger $logger;
-    private DevLogger $devLogger;
+
+    private function writeLog(): void
+    {
+        file_put_contents(
+            '/tmp/semantic-dev-' . uniqid() . '.json',
+            json_encode($this->logger->flush(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+        );
+    }
 
     public function __construct()
     {
         $this->logger = new SemanticLogger();
-        $this->devLogger = new DevLogger('/tmp');
     }
 
     public function simulateN1QueryProblem(): void
@@ -126,7 +132,7 @@ class SlowPerformanceScenarios
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "N+1 Query Problem completed!\n";
         echo "Total time: " . number_format(($endTime - $startTime) * 1000, 0) . "ms (VERY SLOW!)\n";
@@ -259,7 +265,7 @@ class SlowPerformanceScenarios
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "Slow External API simulation completed!\n";
         echo "Total time: " . number_format(($endTime - $startTime) * 1000, 0) . "ms (EXTREMELY SLOW!)\n";
@@ -416,7 +422,7 @@ class SlowPerformanceScenarios
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "Heavy file processing completed!\n";
         echo "Total time: " . number_format(($endTime - $startTime) * 1000, 0) . "ms\n";
@@ -536,7 +542,7 @@ class SlowPerformanceScenarios
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "Cache Miss Storm completed!\n";
         echo "Total time: " . number_format(($endTime - $startTime) * 1000, 0) . "ms\n";

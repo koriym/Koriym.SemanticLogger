@@ -11,6 +11,7 @@ use Override;
 /**
  * @psalm-import-type OperationProfileData from Types
  * @psalm-import-type ProfileArtifact from Types
+ * @internal
  */
 final class OperationProfile implements JsonSerializable
 {

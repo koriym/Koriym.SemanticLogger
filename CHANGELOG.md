@@ -9,8 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `TopLevelAwareInterface::isTopLevel()` tells whether any operation is open; `SemanticLogger` and `DevSemanticLogger` implement it, so callers can drop their own depth counter.
+- `LogJson::isEmpty()` tells whether a flushed log recorded anything, and `LogJson::empty()` builds a log without records for your own `flush()` implementation.
+
+### Changed
+- **BREAKING** — `SemanticLogValidator::validate()` prints nothing and returns a `ValidationResult` (`violations`, `diagnostics`, `warnings`, `isValid()`); it no longer takes `$failOnDiagnostics` or throws on a validation failure. Check `$result->isValid()`, and `$result->diagnostics === []` where you passed `$failOnDiagnostics`. The `validate-semantic-log.php` command keeps its options and exit codes, and no longer lists each context that validated.
+- **BREAKING** — Everything in `src/` except `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator` and `ValidationResult` is `@internal`, as are `LogJson::__construct` and `LogJson::$records`. Read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`.
+- `DevSemanticLogger` profiles the first 1000 operations of a session; later ones are logged without a `profile`.
+
+### Removed
+- **BREAKING** — `DevLogger`. Write `json_encode($logger->flush())` to a file yourself.
+- **BREAKING** — `SemanticLogValidatorInterface`. Type against `SemanticLogValidator`.
+- **BREAKING** — `DynamicSchemaGenerator` is no longer part of the package; it lives in `demo/`.
+- **BREAKING** — `PhpProfile::getTotalWallTime()`, `PhpProfile::capture()`, `PhpProfile::$backtrace` and the `$backtraceLimit` parameter of `PhpProfile::stop()`.
 
 ### Fixed
+- A context whose keys are all numeric (`{"0": …}`) is encoded as a JSON object by `json_encode($log)`; it came out as a list.
+- Changing an object inside the array returned by `LogJson::toArray()` no longer changes the log.
+- A context whose `jsonSerialize()` flushes the logger no longer makes `close()` throw `RuntimeException`.
+- `DevSemanticLogger` tracks at most 1000 operations per session, so operations that are opened and never closed no longer accumulate in it without limit (#56).
+- The validator reports a context schema file that is not a JSON object as a violation; it raised a `TypeError`.
 - `$log->render(new TreeRenderer(...))` renders a context's nested objects (`headers.X-Request-ID: …`), as `stree` does; it left them out. A snapshot rendered in process needs regenerating once: the nested values get their own lines and appear in the summary line.
 - `--schema-dir` (`RenderConfig::$schemaDir`) no longer masks a null value its schema marks `"x-volatile": true`, so a close whose volatile `error` is null is no longer rendered as failed. A snapshot that showed such a null as `[volatile]` loses that line and needs regenerating once.
 

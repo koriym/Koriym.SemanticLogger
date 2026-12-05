@@ -8,6 +8,7 @@ use function basename;
 use function file_get_contents;
 use function get_object_vars;
 use function is_object;
+use function is_readable;
 use function is_string;
 use function json_decode;
 use function property_exists;
@@ -22,6 +23,8 @@ use function str_starts_with;
  * Owns the per-document type->schemaUrl 1:1 map built up while one log is
  * validated: a fresh instance is created per `validate()` call so the map
  * never leaks between documents.
+ *
+ * @internal
  */
 final class SchemaResolver
 {
@@ -97,7 +100,7 @@ final class SchemaResolver
         return (object) $properties;
     }
 
-    public function extractSchemaUrl(object $contextData): string|null
+    private function extractSchemaUrl(object $contextData): string|null
     {
         if (property_exists($contextData, '$schema') && is_string($contextData->{'$schema'})) {
             return $contextData->{'$schema'};
@@ -154,16 +157,15 @@ final class SchemaResolver
      */
     public function loadSchema(string $schemaFile, string $kind, string $path, array &$violations): object|null
     {
-        $schemaContents = file_get_contents($schemaFile);
+        $schemaContents = is_readable($schemaFile) ? file_get_contents($schemaFile) : false;
         if ($schemaContents === false) {
             $violations[] = "{$kind} {$path}: cannot read schema file: {$schemaFile}";
 
             return null;
         }
 
-        /** @var object|null $schema */
         $schema = json_decode($schemaContents);
-        if ($schema === null) {
+        if (! is_object($schema)) {
             $violations[] = "{$kind} {$path}: invalid schema JSON: {$schemaFile}";
 
             return null;

@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
-use JsonSerializable;
-use Override;
-
 /**
  * An open, as recorded. `parentId` is the open that was innermost at the time.
  *
  * @psalm-import-type ContextData from Types
- * @psalm-import-type OpenEntryArray from Types
+ * @internal
  */
-final class OpenEntry implements JsonSerializable
+final class OpenEntry
 {
     /** @param ContextData $context */
     public function __construct(
@@ -23,28 +20,5 @@ final class OpenEntry implements JsonSerializable
         public readonly array $context,
         public readonly string|null $parentId = null,
     ) {
-    }
-
-    /** @return OpenEntryArray */
-    public function toArray(): array
-    {
-        $result = [
-            'id' => $this->id,
-            'type' => $this->type,
-            'schemaUrl' => $this->schemaUrl,
-            'context' => $this->context,
-        ];
-
-        if ($this->parentId !== null) {
-            $result['parentId'] = $this->parentId;
-        }
-
-        return $result;
-    }
-
-    #[Override]
-    public function jsonSerialize(): mixed
-    {
-        return $this->toArray();
     }
 }

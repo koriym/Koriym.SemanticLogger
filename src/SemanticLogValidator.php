@@ -6,12 +6,10 @@ namespace Koriym\SemanticLogger;
 
 use InvalidArgumentException;
 use JsonSchema\Validator;
-use Override;
 use RuntimeException;
 
 use function array_push;
 use function basename;
-use function count;
 use function dirname;
 use function file_exists;
 use function file_get_contents;
@@ -21,9 +19,8 @@ use function is_object;
 use function is_string;
 use function json_decode;
 use function property_exists;
-use function sprintf;
 
-final class SemanticLogValidator implements SemanticLogValidatorInterface
+final class SemanticLogValidator
 {
     private readonly ContextMetadataChecker $metadataChecker;
     private readonly CoreDiagnostic $coreDiagnostic;
@@ -34,26 +31,28 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
         $this->coreDiagnostic = new CoreDiagnostic();
     }
 
-    /** @SuppressWarnings("PHPMD.BooleanArgumentFlag") See the interface. */
-    #[Override]
-    public function validate(string $file, string $schemaDir, bool $failOnDiagnostics = false): void
+    /**
+     * @throws InvalidArgumentException When the log file or schema directory cannot be read, or the log is not a JSON object.
+     * @throws RuntimeException When the envelope schema bundled with this package is missing.
+     */
+    public function validate(string $logFile, string $schemaDir): ValidationResult
     {
-        if (! file_exists($file)) {
-            throw new InvalidArgumentException("Log file not found: {$file}");
+        if (! file_exists($logFile)) {
+            throw new InvalidArgumentException("Log file not found: {$logFile}");
         }
 
         if (! file_exists($schemaDir)) {
             throw new InvalidArgumentException("Schema directory not found: {$schemaDir}");
         }
 
-        $contents = file_get_contents($file);
+        $contents = file_get_contents($logFile);
         if ($contents === false) {
-            throw new InvalidArgumentException("Cannot read log file: {$file}");
+            throw new InvalidArgumentException("Cannot read log file: {$logFile}");
         }
 
         $logData = json_decode($contents);
         if ($logData === null) {
-            throw new InvalidArgumentException("Invalid JSON in log file: {$file}");
+            throw new InvalidArgumentException("Invalid JSON in log file: {$logFile}");
         }
 
         $violations = [];
@@ -69,20 +68,7 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
         $this->validateRootSchema($logData, $schemaResolver, $violations);
         $this->validateLog($logData, $schemaDir, $schemaResolver, $violations, $diagnostics, $warnings);
 
-        $this->coreDiagnostic->report($diagnostics);
-        $this->reportWarnings($warnings);
-
-        if (! empty($violations)) {
-            $this->reportViolations($violations);
-
-            throw new RuntimeException(sprintf('Validation failed with %d violations', count($violations)));
-        }
-
-        if ($failOnDiagnostics && $diagnostics !== []) {
-            throw new RuntimeException(sprintf('The logger recorded %d diagnostic entries', count($diagnostics)));
-        }
-
-        echo "✅ All contexts validate successfully!\n";
+        return new ValidationResult($violations, $diagnostics, $warnings);
     }
 
     /**
@@ -427,7 +413,7 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
         }
 
         $type = isset($entry->type) && is_string($entry->type) ? $entry->type : '';
-        $this->performValidation($context, $schema, $type, $schemaUrl, $kind, $path, $violations);
+        $this->performValidation($context, $schema, $type, $kind, $path, $violations);
     }
 
     /**
@@ -464,7 +450,7 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
             return;
         }
 
-        $this->performValidation($context, $schema, $type, $schemaUrl, $kind, $path, $violations);
+        $this->performValidation($context, $schema, $type, $kind, $path, $violations);
     }
 
     /**
@@ -472,18 +458,16 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
      *
      * @param-out list<string>    $violations
      */
-    private function performValidation(object $context, object $schema, string $type, string $schemaUrl, string $kind, string $path, array &$violations): void
+    private function performValidation(object $context, object $schema, string $type, string $kind, string $path, array &$violations): void
     {
         $validator = new Validator();
         $validator->validate($context, $schema);
 
-        if (! $validator->isValid()) {
-            $this->addValidationErrors($validator, $type, $kind, $path, $violations);
-
+        if ($validator->isValid()) {
             return;
         }
 
-        echo "✅ {$path} ({$type}) validates against {$schemaUrl}\n";
+        $this->addValidationErrors($validator, $type, $kind, $path, $violations);
     }
 
     /**
@@ -539,21 +523,6 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
         }
     }
 
-    /**
-     * Report validation violations
-     *
-     * @param array<string> $violations
-     */
-    private function reportViolations(array $violations): void
-    {
-        echo "❌ Validation failed with the following violations:\n";
-        foreach ($violations as $violation) {
-            echo "  {$violation}\n";
-        }
-
-        echo "\n📖 For error format details, see: https://json-schema.org/understanding-json-schema/reference/generic.html#validation-keywords\n";
-    }
-
     private function truncationWarning(object $record, string $path): string
     {
         /** @var mixed $context */
@@ -574,24 +543,5 @@ final class SemanticLogValidator implements SemanticLogValidatorInterface
         $value = $context->{$name};
 
         return is_int($value) ? (string) $value : '?';
-    }
-
-    /**
-     * Report validator-level warnings (e.g. interrupted intervals). Unlike
-     * logger-recorded diagnostics, warnings never fail validation and are not
-     * affected by `--fail-on-diagnostics`.
-     *
-     * @param list<string> $warnings
-     */
-    private function reportWarnings(array $warnings): void
-    {
-        if ($warnings === []) {
-            return;
-        }
-
-        echo "⚠️  Warnings:\n";
-        foreach ($warnings as $warning) {
-            echo "  {$warning}\n";
-        }
     }
 }

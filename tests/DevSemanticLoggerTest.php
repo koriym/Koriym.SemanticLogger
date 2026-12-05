@@ -243,7 +243,51 @@ final class DevSemanticLoggerTest extends TestCase
         $this->assertSame([], $reflection->getProperty('openStack')->getValue($logger));
         $this->assertNull($reflection->getProperty('activeXdebug')->getValue($logger));
         $this->assertNull($reflection->getProperty('activeXhprof')->getValue($logger));
-        $this->assertSame(0, $reflection->getProperty('depth')->getValue($logger));
+        $this->assertSame(0, $reflection->getProperty('unprofiledDepth')->getValue($logger));
+    }
+
+    public function testUnclosedOpensPastTheProfilingLimitKeepNoState(): void
+    {
+        $logger = new DevSemanticLogger(new SemanticLogger());
+        for ($i = 0; $i < 200_000; $i++) {
+            $logger->open(new FakeContext('never closed'));
+        }
+
+        $reflection = new ReflectionClass($logger);
+        foreach (['startedPhp', 'xdebugSegments', 'xhprofSegments', 'openStack'] as $property) {
+            $this->assertCount(SemanticLogger::DEFAULT_MAX_RECORDS, (array) $reflection->getProperty($property)->getValue($logger), $property);
+        }
+
+        $this->assertSame(200_000 - SemanticLogger::DEFAULT_MAX_RECORDS, $reflection->getProperty('unprofiledDepth')->getValue($logger));
+        $this->assertFalse($logger->isTopLevel());
+
+        $logger->flush();
+        $this->assertTrue($logger->isTopLevel());
+    }
+
+    public function testOperationsPastTheProfilingLimitStillNestCorrectly(): void
+    {
+        $logger = new DevSemanticLogger(new SemanticLogger(5000));
+        $outer = $logger->open(new FakeContext('outer'));
+        for ($i = 1; $i < SemanticLogger::DEFAULT_MAX_RECORDS; $i++) {
+            $logger->close(new FakeContext('end'), $logger->open(new FakeContext('profiled')));
+        }
+
+        $unprofiled = $logger->open(new FakeContext('unprofiled'));
+        $logger->close(new FakeContext('unprofiled end'), $unprofiled);
+        $logger->close(new FakeContext('outer end'), $outer);
+
+        $this->assertTrue($logger->isTopLevel());
+        $wallTimes = $this->wallTimes($logger);
+        $this->assertCount(SemanticLogger::DEFAULT_MAX_RECORDS, $wallTimes);
+        $this->assertArrayHasKey($outer, $wallTimes);
+        $this->assertArrayNotHasKey($unprofiled, $wallTimes);
+
+        $root = $logger->flush()->toArray()['log'][0];
+        $children = $root['log'] ?? [];
+        $this->assertSame('outer end', $root['close']['context']['message'] ?? null);
+        $this->assertCount(SemanticLogger::DEFAULT_MAX_RECORDS, $children);
+        $this->assertSame('unprofiled', $this->messageOf($children[SemanticLogger::DEFAULT_MAX_RECORDS - 1]));
     }
 
     /**

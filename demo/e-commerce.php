@@ -43,12 +43,10 @@ use const JSON_UNESCAPED_SLASHES;
 class ComplexWebRequestSimulation
 {
     private SemanticLogger $logger;
-    private DevLogger $devLogger;
 
     public function __construct()
     {
         $this->logger = new SemanticLogger();
-        $this->devLogger = new DevLogger('/tmp');
     }
 
     public function simulateECommerceOrderProcessing(): void
@@ -531,10 +529,6 @@ class ComplexWebRequestSimulation
             $logJson = $this->logger->flush();
             echo 'Flush successful! Log has entries: ' . ! empty($logJson->toArray()) . "\n";
             $jsonString = json_encode($logJson, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-
-            // Also save via DevLogger for AI debugging
-            $this->devLogger->saveToFile($logJson);
-            echo "DevLogger also saved copy to /tmp\n";
         } catch (Throwable $e) {
             // If no log session, create empty log
             echo 'Flush failed: ' . $e->getMessage() . "\n";

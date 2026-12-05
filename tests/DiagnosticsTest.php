@@ -297,7 +297,7 @@ final class DiagnosticsTest extends TestCase
 
         // flush() always resets: the next session starts clean.
         $next = $this->logger->flush();
-        $this->assertSame([], $next->records);
+        $this->assertTrue($next->isEmpty());
     }
 
     public function testEmptyFlushReturnsEmptyLog(): void
@@ -305,7 +305,7 @@ final class DiagnosticsTest extends TestCase
         $log = $this->logger->flush();
 
         $this->assertSame(CoreSchema::LOG_URL, $log->schemaUrl);
-        $this->assertSame([], $log->records);
+        $this->assertTrue($log->isEmpty());
 
         $this->assertSame(['$schema' => CoreSchema::LOG_URL, 'log' => []], $log->toArray());
     }
@@ -320,8 +320,9 @@ final class DiagnosticsTest extends TestCase
         file_put_contents($file, json_encode($log, JSON_UNESCAPED_SLASHES));
 
         try {
-            (new SemanticLogValidator())->validate($file, dirname(__DIR__) . '/demo/schemas');
-            $this->addToAssertionCount(1); // validate() did not throw
+            $result = (new SemanticLogValidator())->validate($file, dirname(__DIR__) . '/demo/schemas');
+            $this->assertTrue($result->isValid());
+            $this->assertSame([], $result->diagnostics);
         } finally {
             unlink($file);
         }

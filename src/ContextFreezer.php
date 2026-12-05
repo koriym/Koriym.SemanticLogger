@@ -38,6 +38,7 @@ use const JSON_THROW_ON_ERROR;
  * @psalm-import-type ContextData from Types
  * @psalm-import-type DiagnosticData from Types
  * @psalm-import-type FrozenContext from Types
+ * @internal
  */
 final class ContextFreezer
 {

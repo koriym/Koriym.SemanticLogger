@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+/** @internal */
 final class CoreSchema
 {
     public const LOG_URL = 'https://koriym.github.io/Koriym.SemanticLogger/schemas/semantic-log.json';

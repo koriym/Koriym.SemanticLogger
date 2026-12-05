@@ -14,13 +14,4 @@ final class RequestResponsePair
         public readonly CloseEntry $response,
     ) {
     }
-
-    /** @return array<string, mixed> */
-    public function toArray(): array
-    {
-        return [
-            'request' => $this->request->toArray(),
-            'response' => $this->response->toArray(),
-        ];
-    }
 }

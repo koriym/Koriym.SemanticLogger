@@ -13,10 +13,6 @@ use function glob;
 use function is_file;
 use function str_replace;
 
-/**
- * @psalm-import-type JsonMap from Types
- * @psalm-import-type SchemaTypeMap from Types
- */
 final class DynamicSchemaGenerator
 {
     public function __construct(
@@ -28,7 +24,7 @@ final class DynamicSchemaGenerator
     /**
      * Generate log-oriented public schema with dynamic type-based context validation.
      *
-     * @return JsonMap
+     * @return array<string, mixed>
      */
     public function generateCombinedSchema(): array
     {
@@ -100,7 +96,7 @@ final class DynamicSchemaGenerator
     /**
      * Discover all context types from schema files
      *
-     * @return SchemaTypeMap Map of type => schema file path
+     * @return array<string, string> Map of type => schema file path
      */
     private function discoverContextTypes(): array
     {
@@ -128,9 +124,9 @@ final class DynamicSchemaGenerator
     /**
      * Generate record schema (interval/point, non-root) with dynamic type validation.
      *
-     * @param SchemaTypeMap $contextTypes
+     * @param array<string, string> $contextTypes
      *
-     * @return JsonMap
+     * @return array<string, mixed>
      */
     private function generateRecordSchema(array $contextTypes): array
     {
@@ -162,9 +158,9 @@ final class DynamicSchemaGenerator
     /**
      * Generate close schema (nested on its matching record) with dynamic type validation.
      *
-     * @param SchemaTypeMap $contextTypes
+     * @param array<string, string> $contextTypes
      *
-     * @return JsonMap
+     * @return array<string, mixed>
      */
     private function generateCloseSchema(array $contextTypes): array
     {
@@ -191,9 +187,9 @@ final class DynamicSchemaGenerator
     /**
      * Generate orphan close schema (root-only, carries openId) with dynamic type validation.
      *
-     * @param SchemaTypeMap $contextTypes
+     * @param array<string, string> $contextTypes
      *
-     * @return JsonMap
+     * @return array<string, mixed>
      */
     private function generateOrphanCloseSchema(array $contextTypes): array
     {
@@ -221,9 +217,9 @@ final class DynamicSchemaGenerator
     /**
      * Generate if/then/else conditions for each context type
      *
-     * @param SchemaTypeMap $contextTypes
+     * @param array<string, string> $contextTypes
      *
-     * @return list<JsonMap>
+     * @return list<array<string, mixed>>
      */
     private function generateTypeConditions(array $contextTypes): array
     {
@@ -257,7 +253,7 @@ final class DynamicSchemaGenerator
         return './schemas/' . basename($filePath);
     }
 
-    /** @return JsonMap */
+    /** @return array<string, mixed> */
     private function generateSchemaUrlDefinition(): array
     {
         return [

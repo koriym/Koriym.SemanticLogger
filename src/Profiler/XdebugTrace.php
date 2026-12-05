@@ -23,6 +23,7 @@ use function xdebug_stop_trace;
 
 use const PHP_OS_FAMILY;
 
+/** @internal */
 final class XdebugTrace implements JsonSerializable
 {
     private string|null $traceId = null;

@@ -22,6 +22,7 @@ use const XHPROF_FLAGS_CPU;
 use const XHPROF_FLAGS_MEMORY;
 use const XHPROF_FLAGS_NO_BUILTINS;
 
+/** @internal */
 final class XHProfResult implements JsonSerializable
 {
     /** @param array<string, mixed>|null $data */

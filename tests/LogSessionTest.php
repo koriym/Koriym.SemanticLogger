@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+use Koriym\SemanticLogger\Profiler\OperationProfile;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
@@ -148,6 +149,15 @@ final class LogSessionTest extends TestCase
 
         $this->assertSame(['orphan_close_1', 'start_1'], $this->ids($log));
         $this->assertSame('missing_1', $log[0]['openId'] ?? null);
+    }
+
+    public function testOrphanCloseKeepsItsProfile(): void
+    {
+        $orphan = $this->close('orphan_close_1', 'missing_1')->withProfile(new OperationProfile(wallTime: 0.002));
+
+        $log = (new LogJson(self::SCHEMA, [$orphan]))->toArray()['log'];
+
+        $this->assertSame(0.002, $log[0]['profile']['wallTime'] ?? null);
     }
 
     public function testSecondCloseOfTheSameOpenBecomesOrphan(): void

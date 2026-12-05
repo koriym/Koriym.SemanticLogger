@@ -19,13 +19,19 @@ require_once __DIR__ . '/ComplexWebRequestContexts.php';
 class DeepRecursiveScenario
 {
     private SemanticLogger $logger;
-    private DevLogger $devLogger;
     private int $currentDepth = 0;
+
+    private function writeLog(): void
+    {
+        file_put_contents(
+            '/tmp/semantic-dev-' . uniqid() . '.json',
+            json_encode($this->logger->flush(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+        );
+    }
 
     public function __construct()
     {
         $this->logger = new SemanticLogger();
-        $this->devLogger = new DevLogger('/tmp');
     }
 
     public function simulateRecursiveFileProcessing(): void
@@ -97,7 +103,7 @@ class DeepRecursiveScenario
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "Recursive file processing completed!\n";
         echo "Total files processed: $processedCount\n";
@@ -345,7 +351,7 @@ class DeepRecursiveScenario
             false
         ), $httpRequestId);
 
-        $this->devLogger->log($this->logger);
+        $this->writeLog();
 
         echo "Nested transaction processing completed!\n";
         echo "Total time: " . number_format(($endTime - $startTime) * 1000, 0) . "ms\n\n";

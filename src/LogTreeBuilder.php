@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
+use stdClass;
+
+use function array_map;
+use function get_object_vars;
+use function is_array;
+
 /**
  * Turns the record list into the public `log`. Every open's events and
  * nested opens become its own `log` list in record order; the first close
@@ -12,6 +18,7 @@ namespace Koriym\SemanticLogger;
  * being built when it was encountered.
  *
  * @psalm-import-type CloseByOpenIdMap from Types
+ * @psalm-import-type ContextData from Types
  * @psalm-import-type LogRecordList from Types
  * @psalm-import-type OperationId from Types
  * @psalm-import-type OperationIdSet from Types
@@ -20,6 +27,7 @@ namespace Koriym\SemanticLogger;
  * @psalm-import-type PublicRecord from Types
  * @psalm-import-type RecordsByScope from Types
  * @psalm-import-type ScopedRecordList from Types
+ * @internal
  */
 final class LogTreeBuilder
 {
@@ -227,7 +235,7 @@ final class LogTreeBuilder
             'id' => $open->id,
             'type' => $open->type,
             'schemaUrl' => $open->schemaUrl,
-            'context' => $open->context,
+            'context' => $this->detach($open->context),
         ];
 
         // `log` is present whenever the interval is unclosed (even empty);
@@ -250,7 +258,7 @@ final class LogTreeBuilder
             'id' => $event->id,
             'type' => $event->type,
             'schemaUrl' => $event->schemaUrl,
-            'context' => $event->context,
+            'context' => $this->detach($event->context),
         ];
     }
 
@@ -261,7 +269,7 @@ final class LogTreeBuilder
             'id' => $close->id,
             'type' => $close->type,
             'schemaUrl' => $close->schemaUrl,
-            'context' => $close->context,
+            'context' => $this->detach($close->context),
         ];
 
         if ($close->profile !== null) {
@@ -278,7 +286,7 @@ final class LogTreeBuilder
             'id' => $close->id,
             'type' => $close->type,
             'schemaUrl' => $close->schemaUrl,
-            'context' => $close->context,
+            'context' => $this->detach($close->context),
             'openId' => $close->openId,
         ];
 
@@ -287,6 +295,32 @@ final class LogTreeBuilder
         }
 
         return $result;
+    }
+
+    /**
+     * A copy sharing no object with the record: a caller mutating the public
+     * array must not reach recorded data.
+     *
+     * @param ContextData $context
+     *
+     * @return ContextData
+     */
+    private function detach(array $context): array
+    {
+        return array_map($this->detachValue(...), $context);
+    }
+
+    private function detachValue(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map($this->detachValue(...), $value);
+        }
+
+        if ($value instanceof stdClass) {
+            return (object) array_map($this->detachValue(...), get_object_vars($value));
+        }
+
+        return $value;
     }
 
     /**

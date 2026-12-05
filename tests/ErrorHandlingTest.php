@@ -22,7 +22,7 @@ final class ErrorHandlingTest extends TestCase
         $log = $logger->flush();
 
         $this->assertSame(CoreSchema::LOG_URL, $log->schemaUrl);
-        $this->assertSame([], $log->records);
+        $this->assertTrue($log->isEmpty());
         $this->assertSame([], $log->toArray()['log']);
     }
 
@@ -113,7 +113,7 @@ final class ErrorHandlingTest extends TestCase
 
         // The logger is cleared after flush: a second flush returns an empty log.
         $next = $logger->flush();
-        $this->assertSame([], $next->records);
+        $this->assertTrue($next->isEmpty());
     }
 
     /** @param array<mixed> $entry */

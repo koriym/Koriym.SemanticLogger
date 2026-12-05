@@ -555,4 +555,146 @@ final class SemanticLoggerTest extends TestCase
 
         return $result;
     }
+
+    public function testCloseSurvivesFlushDuringContextSerialization(): void
+    {
+        $logger = new SemanticLogger();
+        $openId = $logger->open(new FakeContext('start'));
+
+        $logger->close(new ReenteringContext(static function () use ($logger): void {
+            $logger->flush();
+        }), $openId);
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertCount(1, $log);
+        $this->assertSame(CoreSchema::DIAGNOSTIC_TYPE, $log[0]['type']);
+        $this->assertSame('close_without_open', $log[0]['context']['code']);
+        $this->assertSame($openId, $log[0]['context']['relatedId']);
+        $this->assertTrue($logger->isTopLevel());
+    }
+
+    public function testStaleCloseLeavesASameIdReplacementOpen(): void
+    {
+        $logger = new SemanticLogger();
+        $openId = $logger->open(new FakeContext('start'));
+        $replacementId = '';
+
+        $logger->close(new ReenteringContext(static function () use ($logger, &$replacementId): void {
+            $logger->flush();
+            $replacementId = $logger->open(new FakeContext('replacement'));
+        }), $openId);
+
+        $this->assertSame($openId, $replacementId);
+        $this->assertFalse($logger->isTopLevel());
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame($replacementId, $log[0]['id']);
+        $this->assertArrayNotHasKey('close', $log[0]);
+        $this->assertSame('close_without_open', $log[1]['context']['code']);
+        $this->assertSame($openId, $log[1]['context']['relatedId']);
+    }
+
+    public function testStaleCloseIsDroppedWhenTheNewSessionIsFull(): void
+    {
+        $logger = new SemanticLogger(1);
+        $openId = $logger->open(new FakeContext('start'));
+
+        $logger->close(new ReenteringContext(static function () use ($logger): void {
+            $logger->flush();
+            $logger->open(new FakeContext('replacement'));
+        }), $openId);
+
+        $this->assertFalse($logger->isTopLevel());
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertArrayNotHasKey('close', $log[0]);
+        $this->assertSame(1, $log[2]['context']['dropped']);
+    }
+
+    public function testOpenSurvivesFlushDuringContextSerialization(): void
+    {
+        $logger = new SemanticLogger();
+        $logger->open(new FakeContext('flushed away'));
+
+        $openId = $logger->open(new ReenteringContext(static function () use ($logger): void {
+            $logger->flush();
+        }));
+        $logger->close(new FakeContext('end'), $openId);
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertCount(1, $log);
+        $this->assertSame($openId, $log[0]['id']);
+        $this->assertSame(['reentered' => true], $log[0]['context']);
+        $this->assertSame('end', $log[0]['close']['context']['message'] ?? null);
+    }
+
+    public function testEventSurvivesFlushDuringContextSerialization(): void
+    {
+        $logger = new SemanticLogger();
+        $logger->open(new FakeContext('flushed away'));
+
+        $logger->event(new ReenteringContext(static function () use ($logger): void {
+            $logger->flush();
+        }));
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertCount(1, $log);
+        $this->assertSame(ReenteringContext::TYPE, $log[0]['type']);
+        $this->assertTrue($logger->isTopLevel());
+    }
+
+    public function testCloseIsDroppedWhenSerializationFillsTheLog(): void
+    {
+        $logger = new SemanticLogger(2);
+        $openId = $logger->open(new FakeContext('start'));
+
+        $logger->close(new ReenteringContext(static function () use ($logger): void {
+            $logger->open(new FakeContext('opened while closing'));
+        }), $openId);
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame($openId, $log[0]['id']);
+        $this->assertArrayNotHasKey('close', $log[0]);
+        $this->assertContains(CoreSchema::TRUNCATED_TYPE, array_column($log, 'type'));
+    }
+
+    public function testOpenIsDroppedWhenSerializationFillsTheLog(): void
+    {
+        $logger = new SemanticLogger(1);
+
+        $openId = $logger->open(new ReenteringContext(static function () use ($logger): void {
+            $logger->event(new FakeContext('recorded while opening'));
+        }));
+        $logger->close(new FakeContext('end'), $openId);
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame([FakeContext::TYPE, CoreSchema::TRUNCATED_TYPE], array_column($log, 'type'));
+        $this->assertSame(2, $log[1]['context']['dropped'], 'the open and its close');
+        $this->assertSame(ReenteringContext::TYPE, $log[1]['context']['firstDroppedType']);
+    }
+
+    public function testEventIsDroppedWhenSerializationFillsTheLog(): void
+    {
+        $logger = new SemanticLogger(1);
+
+        $logger->event(new ReenteringContext(static function () use ($logger): void {
+            $logger->event(new FakeContext('recorded while serializing'));
+        }));
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame([FakeContext::TYPE, CoreSchema::TRUNCATED_TYPE], array_column($log, 'type'));
+        $this->assertSame(1, $log[1]['context']['dropped']);
+        $this->assertSame(ReenteringContext::TYPE, $log[1]['context']['firstDroppedType']);
+    }
+
+    public function testRejectedCloseKeepsTheSerializationFailure(): void
+    {
+        $logger = new SemanticLogger();
+
+        $logger->close(new UnserializableContext(), 'missing_1');
+
+        $context = $logger->flush()->toArray()['log'][0]['context'];
+        $this->assertSame('close_without_open', $context['code']);
+        $this->assertArrayHasKey('exceptionClass', $context);
+        $this->assertArrayNotHasKey('discardedContext', $context);
+    }
 }
