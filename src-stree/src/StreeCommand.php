@@ -23,9 +23,12 @@ use function is_string;
 use function json_decode;
 use function json_encode;
 use function ltrim;
+use function preg_match;
 use function sprintf;
 use function str_ends_with;
 use function str_starts_with;
+use function stream_get_contents;
+use function strlen;
 use function substr;
 
 use const JSON_PRETTY_PRINT;
@@ -39,8 +42,10 @@ final class StreeCommand
 {
     private const DEFAULT_MAX_LINES = 5;
 
+    /** @param resource|null $stdin Piped standard input; null when stdin is a terminal */
     public function __construct(
         private readonly FormatterRegistry $formatters = new FormatterRegistry(),
+        private readonly mixed $stdin = null,
     ) {
     }
 
@@ -66,7 +71,7 @@ final class StreeCommand
             return 0;
         }
 
-        $file = $this->stringOption($options, 'file');
+        $file = $this->stringOption($options, 'file') ?? ($this->stdin === null ? null : '-');
         if ($file === null) {
             fprintf(STDERR, "Error: Log file required\n");
             $this->showUsage();
@@ -75,7 +80,7 @@ final class StreeCommand
         }
 
         $config = $this->renderConfig($options);
-        $content = $this->readLogFile($file);
+        $content = $file === '-' ? $this->readStdin() : $this->readLogFile($file);
         echo (isset($options['json']) ? $this->prettyJson($content, $config) : $this->tree($content, $file, $config)) . "\n";
 
         return 0;
@@ -93,6 +98,10 @@ final class StreeCommand
 
         /** @var mixed $lines */
         $lines = $options['lines'] ?? self::DEFAULT_MAX_LINES;
+        $level = $this->stringOption($options, 'level') ?? '0';
+        if (preg_match('/^\d+$/', $level) !== 1) {
+            throw new RuntimeException(sprintf('--level must be a non-negative integer, got: %s', $level));
+        }
 
         return new RenderConfig(
             (bool) ($options['full'] ?? false),
@@ -102,6 +111,8 @@ final class StreeCommand
             $this->formatters,
             (bool) ($options['snapshot'] ?? false),
             $this->stringOption($options, 'schema-dir'),
+            $this->stringOption($options, 'charset') ?? 'unicode',
+            (int) $level,
         );
     }
 
@@ -179,16 +190,19 @@ final class StreeCommand
             return $this->parseLinesOption($args, $index);
         }
 
-        if ($arg === '--schema-dir') {
+        $stringOptions = ['--schema-dir' => 'schema-dir', '--charset' => 'charset', '--level' => 'level', '-L' => 'level'];
+        if (isset($stringOptions[$arg])) {
             if (! isset($args[$index + 1])) {
-                throw new OptionValueMissing('--schema-dir');
+                throw new OptionValueMissing($arg);
             }
 
-            return ['option' => ['schema-dir' => $args[$index + 1]], 'consumed' => true, 'index' => $index + 1];
+            return ['option' => [$stringOptions[$arg] => $args[$index + 1]], 'consumed' => true, 'index' => $index + 1];
         }
 
-        if (str_starts_with($arg, '--schema-dir=')) {
-            return ['option' => ['schema-dir' => substr($arg, 13)], 'consumed' => false, 'index' => $index];
+        foreach (['schema-dir', 'charset', 'level'] as $name) {
+            if (str_starts_with($arg, '--' . $name . '=')) {
+                return ['option' => [$name => substr($arg, strlen($name) + 3)], 'consumed' => false, 'index' => $index];
+            }
         }
 
         // Handle assignment format
@@ -200,8 +214,8 @@ final class StreeCommand
             return $this->parseLinesAssignment($arg);
         }
 
-        // Handle log file
-        if ($arg[0] !== '-') {
+        // Handle log file; `-` is stdin
+        if ($arg === '-' || $arg[0] !== '-') {
             return ['option' => ['file' => $arg], 'consumed' => false, 'index' => $index];
         }
 
@@ -264,6 +278,16 @@ final class StreeCommand
         $content = file_get_contents($file);
         if ($content === false) {
             throw new RuntimeException(sprintf('Failed to read log file: %s', $file)); // @codeCoverageIgnore
+        }
+
+        return $content;
+    }
+
+    private function readStdin(): string
+    {
+        $content = $this->stdin === null ? '' : stream_get_contents($this->stdin);
+        if ($content === false || $content === '') {
+            throw new RuntimeException('No log data on stdin');
         }
 
         return $content;
@@ -364,7 +388,7 @@ final class StreeCommand
     /** @codeCoverageIgnore */
     private function showUsage(): void
     {
-        fprintf(STDERR, "Usage: stree [OPTIONS] <logfile.json>\n");
+        fprintf(STDERR, "Usage: stree [OPTIONS] <logfile.json | ->\n");
     }
 
     /** @codeCoverageIgnore */
@@ -375,14 +399,19 @@ stree - Semantic Tree Visualizer for SemanticLogger
 
 USAGE:
     stree [OPTIONS] <logfile.json>
+    ... | stree [OPTIONS] [-]
 
 ARGUMENTS:
-    <logfile.json>    Path to SemanticLogger JSON output file
+    <logfile.json>    Path to SemanticLogger JSON output file; `-` or no
+                      argument with piped input reads standard input
 
 OPTIONS:
     -t, --threshold=T Time threshold filter (e.g., 10ms, 0.5s)
     -l, --lines=N     Lines shown of a multi-line value in --full (default: 5, 0 = no limit)
     -f, --full        Show full tree with all context keys as leaves
+    -L, --level=N     Levels shown, top level being 1; deeper children are folded
+                      into a count (default: 0 = all)
+    --charset=CS      Branch glyphs: unicode (default) or ascii (+--, \--, |)
     -V, --values      Opt-in flag consulted by registered formatters to show values
     --snapshot        Omit per-run values (execution times, close profiles) for snapshot tests;
                       cannot be combined with --threshold or --json
@@ -395,6 +424,8 @@ EXAMPLES:
     stree debug.json                          # Compact tree
     stree --full debug.json                   # Full tree with all context keys
     stree --threshold=10ms slow.json          # Show only operations > 10ms
+    stree -L 2 --charset=ascii debug.json     # Two levels, ASCII branches
+    cat debug.json | stree                    # Read the log from a pipe
     stree --snapshot --full debug.json        # Same output on every run of the same operation
     stree --snapshot --schema-dir=schemas debug.json  # Also mask x-volatile context values
     stree --json debug.json                   # Pretty-print JSON passthrough

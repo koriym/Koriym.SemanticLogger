@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Koriym\SemanticLogger\Stree;
 
 use Koriym\SemanticLogger\SemanticLogger;
+use Koriym\SemanticLogger\Stree\Exception\NegativeMaxDepth;
 use Koriym\SemanticLogger\Stree\Exception\SchemaDirNotFound;
 use Koriym\SemanticLogger\Stree\Exception\SchemaDirWithoutSnapshot;
 use Koriym\SemanticLogger\Stree\Exception\SnapshotWithThreshold;
+use Koriym\SemanticLogger\Stree\Exception\UnknownCharset;
 use Koriym\SemanticLogger\Stree\Fake\FakeFormatter;
 use Koriym\SemanticLogger\Stree\Fake\FakeNestedContext;
 use PHPUnit\Framework\TestCase;
@@ -936,5 +938,125 @@ TREE, (new TreeRenderer(new RenderConfig(true, 0.0, 0)))->renderTree($logData));
         $this->expectException(SchemaDirNotFound::class);
 
         new RenderConfig(true, 0.0, 5, snapshot: true, schemaDir: __DIR__ . '/Fake/no-such-dir');
+    }
+
+    /** @return array<string, mixed> */
+    private static function nestedLog(float $innerTime = 0.0): array
+    {
+        return [
+            'log' => [
+                self::openEntry('a', 'outer', ['k' => 'v'], [
+                    self::openEntry('b', 'middle', [], [
+                        self::eventEntry('c', 'inner', ['executionTime' => $innerTime]),
+                    ], self::closeEntry('cb', 'middle_done')),
+                    self::eventEntry('d', 'quick', ['executionTime' => 0.0]),
+                ], self::closeEntry('ca', 'outer_done')),
+            ],
+        ];
+    }
+
+    public function testAsciiCharset(): void
+    {
+        $compact = (new TreeRenderer(new RenderConfig(false, 0.0, 5, charset: 'ascii')))->renderTree(self::nestedLog());
+
+        $this->assertSame(<<<'TREE'
+outer k=v
++-- middle
+|   +-- inner [event]
+|   \-- middle_done
++-- quick [event]
+\-- outer_done
+TREE, $compact);
+    }
+
+    public function testAsciiCharsetInFullModeWithProfile(): void
+    {
+        $logData = ['log' => [self::openEntry('a', 'op', ['k' => 'v'], [], self::closeEntry('ca', 'op_done', [], ['wallTime' => 0.01]))]];
+
+        $full = (new TreeRenderer(new RenderConfig(true, 0.0, 5, charset: 'ascii')))->renderTree($logData);
+
+        $this->assertSame(<<<'TREE'
+op k=v
++-- k: v
+\-- close op_done
+    \-- profile
+       \-- wallTime: 0.01
+TREE, $full);
+    }
+
+    public function testUnknownCharsetIsAnError(): void
+    {
+        $this->expectException(UnknownCharset::class);
+        $this->expectExceptionMessage('box');
+
+        new RenderConfig(false, 0.0, 5, charset: 'box');
+    }
+
+    public function testNegativeMaxDepthIsAnError(): void
+    {
+        $this->expectException(NegativeMaxDepth::class);
+        $this->expectExceptionMessage('-1');
+
+        new RenderConfig(false, 0.0, 5, maxDepth: -1);
+    }
+
+    public function testMaxDepthOneFoldsTheChildrenOfTopLevelNodes(): void
+    {
+        $result = (new TreeRenderer(new RenderConfig(false, 0.0, 5, maxDepth: 1)))->renderTree(self::nestedLog());
+
+        $this->assertSame(<<<'TREE'
+outer k=v
+├── ... (+2 children)
+└── outer_done
+TREE, $result);
+    }
+
+    public function testMaxDepthFoldsBelowTheLastLevel(): void
+    {
+        $result = (new TreeRenderer(new RenderConfig(false, 0.0, 5, maxDepth: 2)))->renderTree(self::nestedLog());
+
+        $this->assertSame(<<<'TREE'
+outer k=v
+├── middle
+│   ├── ... (+1 child)
+│   └── middle_done
+├── quick [event]
+└── outer_done
+TREE, $result);
+    }
+
+    public function testMaxDepthFoldIsTheLastBranchOfAnUnclosedNode(): void
+    {
+        $logData = ['log' => [self::openEntry('a', 'op', ['k' => 'v'], [self::eventEntry('e', 'step')])]];
+
+        $result = (new TreeRenderer(new RenderConfig(false, 0.0, 5, charset: 'ascii', maxDepth: 1)))->renderTree($logData);
+
+        $this->assertSame(<<<'TREE'
+op k=v : unclosed
+\-- ... (+1 child)
+TREE, $result);
+    }
+
+    public function testMaxDepthInFullModeKeepsTheNodeLeavesAndClose(): void
+    {
+        $result = (new TreeRenderer(new RenderConfig(true, 0.0, 5, maxDepth: 1)))->renderTree(self::nestedLog());
+
+        $this->assertSame(<<<'TREE'
+outer k=v
+├── k: v
+├── ... (+2 children)
+└── close outer_done
+TREE, $result);
+    }
+
+    public function testMaxDepthFoldsOnlyTheChildrenThatMeetTheThreshold(): void
+    {
+        $result = (new TreeRenderer(new RenderConfig(false, 0.5, 5, maxDepth: 1)))->renderTree(self::nestedLog(0.6));
+
+        $this->assertSame(<<<'TREE'
+outer k=v
+├── ... (+1 child)
+└── outer_done
+TREE, $result);
     }
 }
