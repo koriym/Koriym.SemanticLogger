@@ -573,6 +573,43 @@ final class SemanticLoggerTest extends TestCase
         $this->assertTrue($logger->isTopLevel());
     }
 
+    public function testStaleCloseLeavesASameIdReplacementOpen(): void
+    {
+        $logger = new SemanticLogger();
+        $openId = $logger->open(new FakeContext('start'));
+        $replacementId = '';
+
+        $logger->close(new ReenteringContext(static function () use ($logger, &$replacementId): void {
+            $logger->flush();
+            $replacementId = $logger->open(new FakeContext('replacement'));
+        }), $openId);
+
+        $this->assertSame($openId, $replacementId);
+        $this->assertFalse($logger->isTopLevel());
+
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertSame($replacementId, $log[0]['id']);
+        $this->assertArrayNotHasKey('close', $log[0]);
+        $this->assertSame('close_without_open', $log[1]['context']['code']);
+        $this->assertSame($openId, $log[1]['context']['relatedId']);
+    }
+
+    public function testStaleCloseIsDroppedWhenTheNewSessionIsFull(): void
+    {
+        $logger = new SemanticLogger(1);
+        $openId = $logger->open(new FakeContext('start'));
+
+        $logger->close(new ReenteringContext(static function () use ($logger): void {
+            $logger->flush();
+            $logger->open(new FakeContext('replacement'));
+        }), $openId);
+
+        $this->assertFalse($logger->isTopLevel());
+        $log = $logger->flush()->toArray()['log'];
+        $this->assertArrayNotHasKey('close', $log[0]);
+        $this->assertSame(1, $log[2]['context']['dropped']);
+    }
+
     public function testOpenSurvivesFlushDuringContextSerialization(): void
     {
         $logger = new SemanticLogger();

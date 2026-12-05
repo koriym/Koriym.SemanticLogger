@@ -59,6 +59,9 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     private int $dropped = 0;
     private string $firstDroppedType = '';
 
+    /** Bumped at every reset: ids restart per session, so an id alone cannot tell a flushed open from its replacement. */
+    private int $sessionGeneration = 0;
+
     /** @param positive-int $maxRecords */
     public function __construct(
         private readonly int $maxRecords = self::DEFAULT_MAX_RECORDS,
@@ -147,7 +150,14 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         // Freezing runs the context's jsonSerialize(), which may reenter this
         // logger (flush, open, close): the close is judged against the state
         // found after it, and nothing below runs user code.
+        $generation = $this->sessionGeneration;
         $frozen = $this->freeze($context, 'close');
+        if ($this->sessionGeneration !== $generation) {
+            $this->rejectStaleClose($frozen, $openId);
+
+            return;
+        }
+
         if ($this->dropsClose($openId)) {
             $this->dropClose($context, $openId);
 
@@ -260,6 +270,7 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         $this->unrecordedDepth = 0;
         $this->dropped = 0;
         $this->firstDroppedType = '';
+        $this->sessionGeneration++;
     }
 
     /**
@@ -427,6 +438,29 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         }
 
         $this->recordDiagnostic($diagnostic, $currentOpenId);
+    }
+
+    /**
+     * The open this close names was flushed away while the close context was
+     * being serialized; whatever is open now belongs to another session.
+     *
+     * @param FrozenContext $frozen
+     */
+    private function rejectStaleClose(array $frozen, string $openId): void
+    {
+        if ($this->isFull()) {
+            $this->drop(CoreSchema::DIAGNOSTIC_TYPE);
+
+            return;
+        }
+
+        $this->recordRejectedClose(
+            'close_without_open',
+            "Cannot close operation '{$openId}': its session was flushed",
+            $frozen,
+            $openId,
+            null,
+        );
     }
 
     /** @return DiagnosticData */

@@ -8,6 +8,7 @@ use function basename;
 use function file_get_contents;
 use function get_object_vars;
 use function is_object;
+use function is_readable;
 use function is_string;
 use function json_decode;
 use function property_exists;
@@ -156,7 +157,7 @@ final class SchemaResolver
      */
     public function loadSchema(string $schemaFile, string $kind, string $path, array &$violations): object|null
     {
-        $schemaContents = file_get_contents($schemaFile);
+        $schemaContents = is_readable($schemaFile) ? file_get_contents($schemaFile) : false;
         if ($schemaContents === false) {
             $violations[] = "{$kind} {$path}: cannot read schema file: {$schemaFile}";
 

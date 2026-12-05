@@ -57,9 +57,10 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
     public function open(AbstractContext $context): string
     {
         if (count($this->xdebugSegments) >= self::MAX_PROFILED) {
+            $id = $this->inner->open($context);
             $this->unprofiledDepth++;
 
-            return $this->inner->open($context);
+            return $id;
         }
 
         // Stop the parent's current segment first, then call inner->open

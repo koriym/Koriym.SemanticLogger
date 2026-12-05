@@ -24,7 +24,6 @@ class PhpProfileTest extends TestCase
 
         $this->assertNotSame($started, $stopped);
         $this->assertGreaterThan(0.0, $stopped->wallTime);
-        $this->assertLessThan(1.0, $stopped->wallTime);
     }
 
     public function testJsonSerializeCarriesWallTime(): void

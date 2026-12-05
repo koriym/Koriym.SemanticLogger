@@ -227,6 +227,7 @@ $semanticLogger->close(new ProcessResultContext('success'), $operationId);
 
 $log = $semanticLogger->flush();
 if (! $log->isEmpty()) {
+    // var/log must already exist
     file_put_contents(__DIR__ . '/var/log/semantic-dev.json', json_encode($log, JSON_PRETTY_PRINT));
 }
 ```
@@ -261,7 +262,7 @@ When XHProf and/or Xdebug are enabled, each `close` gains a `profile` object wit
 }
 ```
 
-Segments are attributed only to the operation they ran inside — the parent's profile pauses while a child is open. A session profiles its first 1000 operations; later ones are logged without a `profile`. No extensions required to use the logger itself; `DevSemanticLogger` simply skips profile attachment when XHProf / Xdebug are not loaded.
+Segments are attributed only to the operation they ran inside — the parent's profile pauses while a child is open. A session profiles its first 1000 operations; later ones pass through without profiling: they are logged without a `profile`, and their work stays in the segment of the profiled operation they run inside. No extensions required to use the logger itself; `DevSemanticLogger` simply skips profile attachment when XHProf / Xdebug are not loaded.
 
 ## Validate Semantic Logs
 
@@ -281,7 +282,7 @@ $result->diagnostics === []; // no logger-recorded diagnostics
 $result->violations;         // list<string>, also ->diagnostics and ->warnings
 ```
 
-`validate()` prints nothing. It throws `InvalidArgumentException` when the log file or the schema directory cannot be read, or the log is not a JSON object.
+`validate()` prints nothing. It throws `InvalidArgumentException` when the log file cannot be read, the schema directory does not exist, or the log is not a JSON object. A schema file that cannot be read is reported as a violation.
 
 Validation checks:
 

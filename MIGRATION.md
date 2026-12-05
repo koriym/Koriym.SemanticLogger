@@ -129,7 +129,8 @@ CI gate:
 ```bash
 vendor/bin/validate-semantic-log.php --fail-on-diagnostics var/log/semantic.json schemas/
 # or in code:
-$validator->validate($file, $schemaDir, failOnDiagnostics: true);
+$result = $validator->validate($file, $schemaDir);
+$failed = ! $result->isValid() || $result->diagnostics !== [];
 ```
 
 ## Layer responsibility

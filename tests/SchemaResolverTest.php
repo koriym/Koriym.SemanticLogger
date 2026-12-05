@@ -76,7 +76,7 @@ final class SchemaResolverTest extends TestCase
         }
 
         $violations = [];
-        $schema = @(new SchemaResolver())->loadSchema($this->schemaFile, 'point', 'log[0]', $violations);
+        $schema = (new SchemaResolver())->loadSchema($this->schemaFile, 'point', 'log[0]', $violations);
 
         $this->assertNull($schema);
         $this->assertSame(["point log[0]: cannot read schema file: {$this->schemaFile}"], $violations);
