@@ -36,7 +36,7 @@ use function iterator_to_array;
  * @psalm-import-type TruncationData from Types
  * @psalm-import-type TypeCounts from Types
  */
-final class SemanticLogger implements SemanticLoggerInterface, JsonSerializable
+final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInterface, JsonSerializable
 {
     /** Ample for a request (tens of records), and small enough that the rendered tree still fits an agent's context. */
     public const DEFAULT_MAX_RECORDS = 1000;
@@ -180,6 +180,12 @@ final class SemanticLogger implements SemanticLoggerInterface, JsonSerializable
             $frozen['context'],
             $openId,
         );
+    }
+
+    #[Override]
+    public function isTopLevel(): bool
+    {
+        return $this->openStack->isEmpty() && $this->unrecordedDepth === 0;
     }
 
     #[Override]
