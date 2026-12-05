@@ -7,7 +7,6 @@ namespace Koriym\SemanticLogger;
 use JsonSerializable;
 use Override;
 use SplStack;
-use Throwable;
 
 use function array_map;
 use function array_reverse;
@@ -30,6 +29,7 @@ use function iterator_to_array;
  *
  * @psalm-import-type DiagnosticData from Types
  * @psalm-import-type DiagnosticCode from Types
+ * @psalm-import-type FrozenContext from Types
  * @psalm-import-type LogRecordList from Types
  * @psalm-import-type LogSessionArray from Types
  * @psalm-import-type SchemaLinks from Types
@@ -72,7 +72,10 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     #[Override]
     public function open(AbstractContext $context): string
     {
-        if ($this->isFull()) {
+        // Freezing runs the context's jsonSerialize(), which may reenter this
+        // logger, so every state read comes after it.
+        $frozen = $this->isFull() ? null : $this->freeze($context, 'open');
+        if ($frozen === null || $this->isFull()) {
             $type = $this->contextFreezer->typeOf($context);
             $this->unrecordedDepth++;
             $this->drop($type);
@@ -80,7 +83,6 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
             return $this->nextId($type);
         }
 
-        $frozen = $this->contextFreezer->freeze($context, 'open');
         $operationId = $this->nextId($frozen['type']);
         $open = new OpenEntry(
             $operationId,
@@ -104,13 +106,13 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     #[Override]
     public function event(AbstractContext $context): void
     {
-        if ($this->isFull()) {
+        $frozen = $this->isFull() ? null : $this->freeze($context, 'event');
+        if ($frozen === null || $this->isFull()) {
             $this->drop($this->contextFreezer->typeOf($context));
 
             return;
         }
 
-        $frozen = $this->contextFreezer->freeze($context, 'event');
         $this->limitedCount++;
         $eventId = $this->nextId($frozen['type']);
         $currentOpenId = $this->currentOpenId();
@@ -130,38 +132,41 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     #[Override]
     public function close(AbstractContext $context, string $openId): void
     {
-        if ($this->unrecordedDepth > 0) {
-            $this->closeUnrecorded($context, $openId);
+        if ($this->dropsClose($openId)) {
+            $this->dropClose($context, $openId);
 
             return;
         }
 
-        if ($this->openStack->isEmpty()) {
-            $this->recordRejectedClose(
-                'close_without_open',
-                'Cannot close operation: no open operations',
-                $context,
-                $openId,
-                null,
-            );
+        // Freezing runs the context's jsonSerialize(), which may reenter this
+        // logger (flush, open, close): the close is judged against the state
+        // found after it, and nothing below runs user code.
+        $frozen = $this->freeze($context, 'close');
+        if ($this->dropsClose($openId)) {
+            $this->dropClose($context, $openId);
 
             return;
         }
 
-        $lastOpen = $this->openStack->top();
-        if ($lastOpen->id !== $openId) {
+        $lastOpenId = $this->currentOpenId();
+        if ($lastOpenId === null) {
+            $this->recordRejectedClose('close_without_open', 'Cannot close operation: no open operations', $frozen, $openId, null);
+
+            return;
+        }
+
+        if ($lastOpenId !== $openId) {
             $this->recordRejectedClose(
                 'close_id_mismatch',
-                "Cannot close operation '{$openId}': expected '{$lastOpen->id}' (LIFO order required)",
-                $context,
+                "Cannot close operation '{$openId}': expected '{$lastOpenId}' (LIFO order required)",
+                $frozen,
                 $openId,
-                $lastOpen->id,
+                $lastOpenId,
             );
 
             return;
         }
 
-        $frozen = $this->contextFreezer->freeze($context, 'close');
         $this->openStack->pop();
 
         // A recorded open always gets its close, even past the limit, so no
@@ -251,6 +256,18 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         $this->firstDroppedType = '';
     }
 
+    /**
+     * @param 'open'|'event'|'close' $kind
+     *
+     * @return FrozenContext
+     *
+     * @phpstan-impure Runs the context's jsonSerialize(), which may reenter this logger.
+     */
+    private function freeze(AbstractContext $context, string $kind): array
+    {
+        return $this->contextFreezer->freeze($context, $kind);
+    }
+
     private function isFull(): bool
     {
         return $this->limitedCount >= $this->maxRecords;
@@ -266,28 +283,44 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
     }
 
     /**
+     * A close that leaves no record: it ends an open past the limit, or it is
+     * a rejected close the full log has no room to report.
+     */
+    private function dropsClose(string $openId): bool
+    {
+        if ($this->unrecordedDepth > 0) {
+            return true;
+        }
+
+        return $this->isFull() && $this->currentOpenId() !== $openId;
+    }
+
+    /**
      * Unrecorded opens always sit above every recorded one, so while any is
      * open a close naming a recorded open skips over them (a LIFO violation)
      * and any other close ends the innermost unrecorded open.
      */
-    private function closeUnrecorded(AbstractContext $context, string $openId): void
+    private function dropClose(AbstractContext $context, string $openId): void
     {
-        foreach ($this->openStack as $open) {
-            if ($open->id === $openId) {
-                $this->recordRejectedClose(
-                    'close_id_mismatch',
-                    "Cannot close operation '{$openId}': operations opened past the record limit are still open (LIFO order required)",
-                    $context,
-                    $openId,
-                    $this->currentOpenId(),
-                );
+        if ($this->unrecordedDepth === 0 || $this->isRecordedOpen($openId)) {
+            $this->drop(CoreSchema::DIAGNOSTIC_TYPE);
 
-                return;
-            }
+            return;
         }
 
         $this->unrecordedDepth--;
         $this->drop($this->contextFreezer->typeOf($context));
+    }
+
+    private function isRecordedOpen(string $openId): bool
+    {
+        foreach ($this->openStack as $open) {
+            if ($open->id === $openId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function drop(string $type): void
@@ -346,20 +379,17 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
         );
     }
 
-    /** @param DiagnosticCode $code */
+    /**
+     * @param DiagnosticCode $code
+     * @param FrozenContext  $frozen
+     */
     private function recordRejectedClose(
         string $code,
         string $message,
-        AbstractContext $context,
+        array $frozen,
         string $attemptedId,
         string|null $currentOpenId,
     ): void {
-        if ($this->isFull()) {
-            $this->drop(CoreSchema::DIAGNOSTIC_TYPE);
-
-            return;
-        }
-
         $this->limitedCount++;
         $diagnostic = [
             'code' => $code,
@@ -367,10 +397,12 @@ final class SemanticLogger implements SemanticLoggerInterface, TopLevelAwareInte
             'relatedId' => $attemptedId,
         ];
 
-        try {
-            $diagnostic['discardedContext'] = $this->contextFreezer->freezeData($context);
-        } catch (Throwable $throwable) {
-            $diagnostic['exceptionClass'] = $throwable::class;
+        if ($frozen['diagnostic'] === null) {
+            $diagnostic['discardedContext'] = $frozen['context'];
+        }
+
+        if (isset($frozen['diagnostic']['exceptionClass'])) {
+            $diagnostic['exceptionClass'] = $frozen['diagnostic']['exceptionClass'];
         }
 
         $this->recordDiagnostic($diagnostic, $currentOpenId);

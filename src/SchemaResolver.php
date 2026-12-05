@@ -22,6 +22,8 @@ use function str_starts_with;
  * Owns the per-document type->schemaUrl 1:1 map built up while one log is
  * validated: a fresh instance is created per `validate()` call so the map
  * never leaks between documents.
+ *
+ * @internal
  */
 final class SchemaResolver
 {
@@ -97,7 +99,7 @@ final class SchemaResolver
         return (object) $properties;
     }
 
-    public function extractSchemaUrl(object $contextData): string|null
+    private function extractSchemaUrl(object $contextData): string|null
     {
         if (property_exists($contextData, '$schema') && is_string($contextData->{'$schema'})) {
             return $contextData->{'$schema'};
@@ -161,9 +163,8 @@ final class SchemaResolver
             return null;
         }
 
-        /** @var object|null $schema */
         $schema = json_decode($schemaContents);
-        if ($schema === null) {
+        if (! is_object($schema)) {
             $violations[] = "{$kind} {$path}: invalid schema JSON: {$schemaFile}";
 
             return null;

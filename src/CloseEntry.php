@@ -13,6 +13,7 @@ use Override;
  *
  * @psalm-import-type CloseEntryArray from Types
  * @psalm-import-type ContextData from Types
+ * @internal
  */
 final class CloseEntry implements JsonSerializable
 {

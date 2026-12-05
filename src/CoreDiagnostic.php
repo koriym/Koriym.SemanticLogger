@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Koriym\SemanticLogger;
 
-use function count;
 use function is_array;
 use function is_object;
 use function is_string;
-use function sprintf;
 
 /**
  * Knowledge of the core-owned diagnostic vocabulary.
@@ -17,6 +15,8 @@ use function sprintf;
  * are recorded by the logger itself, so they are listed with their own
  * severity: they are not violations. The log is data, and CI decides whether
  * their presence fails a run.
+ *
+ * @internal
  */
 final class CoreDiagnostic
 {
@@ -61,23 +61,6 @@ final class CoreDiagnostic
         }
 
         return "[{$path}] {$type}";
-    }
-
-    /**
-     * List the diagnostic entries found during validation.
-     *
-     * @param list<string> $diagnostics
-     */
-    public function report(array $diagnostics): void
-    {
-        if ($diagnostics === []) {
-            return;
-        }
-
-        echo sprintf("⚠️  The logger recorded %d diagnostic entries:\n", count($diagnostics));
-        foreach ($diagnostics as $diagnostic) {
-            echo "  {$diagnostic}\n";
-        }
     }
 
     private function diagnosticSource(object $context): object

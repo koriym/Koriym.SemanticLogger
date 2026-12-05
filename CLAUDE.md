@@ -78,20 +78,25 @@ koriym/semantic-logger is a type-safe structured logging library with JSON schem
 
 **LogJson** (`src/LogJson.php`)
 - Immutable structured log output
-- Implements JsonSerializable; holds `records` (opens, events and closes in record order) and builds the public `log` in `toArray()`
+- Implements JsonSerializable; holds `records` (internal: opens, events and closes in record order) and builds the public `log` in `toArray()`
+- `isEmpty()` tells whether anything was recorded; `LogJson::empty()` is for `flush()` implementations with nothing to return
 - No `kind` field, no root `close` array; a record's kind (completed interval / interrupted interval / point / orphan close) is read structurally from which of `close`/`log`/`openId` it carries
 
-**DevLogger / DevSemanticLogger** (`src/DevLogger.php`, `src/DevSemanticLogger.php`)
-- Development-time helpers that flush the logger and write `semantic-dev-*.json` to disk
-- `DevLogger` takes an existing `SemanticLoggerInterface` and writes its `flush()` output; `DevSemanticLogger` combines logging + disk sink
+**DevSemanticLogger** (`src/DevSemanticLogger.php`)
+- Wraps a `SemanticLoggerInterface` and attaches per-operation profiles (wallTime + XHProf / Xdebug segments) to closes at `flush()`
+- Profiles the first 1000 operations of a session; later opens pass through and are only counted, so its state stays bounded
 
-**SemanticLogValidator / SemanticLogValidatorInterface** (`src/SemanticLogValidator.php`, `src/SemanticLogValidatorInterface.php`)
+**SemanticLogValidator / ValidationResult** (`src/SemanticLogValidator.php`, `src/ValidationResult.php`)
 - Validates a semantic-log JSON file against the envelope schema and each referenced context schema
-- Backs `bin/validate-semantic-log.php`
+- `validate()` prints nothing and returns a `ValidationResult` (`violations`, `diagnostics`, `warnings`, `isValid()`); `bin/validate-semantic-log.php` does the printing and the exit codes
 - Schemas bundled in `docs/schemas/` are shipped in the composer dist and used as the default fallback
 
-**DynamicSchemaGenerator** (`src/DynamicSchemaGenerator.php`)
-- Builds a combined JSON schema document from per-context schemas (see `demo/generate-schema.php`, `composer sgen`)
+**DynamicSchemaGenerator** (`demo/DynamicSchemaGenerator.php`)
+- Demo tooling, not part of the package: builds a combined JSON schema document from per-context schemas (see `demo/generate-schema.php`, `composer sgen`)
+
+**Public surface**
+- Public: `AbstractContext`, `SemanticLoggerInterface`, `TopLevelAwareInterface`, `SemanticLogger`, `NullSemanticLogger`, `LogJson`, `LogRendererInterface`, `DevSemanticLogger`, `SemanticLogValidator`, `ValidationResult`
+- Everything else in `src/` is `@internal`, including `LogJson::__construct` and `LogJson::$records`; read a log through `isEmpty()`, `toArray()`, `jsonSerialize()` or `render()`
 
 **Stree command** (`src-stree/` monorepo subpackage: `src-stree/src/`, `src-stree/bin/stree`, `src-stree/tests/`)
 - Tree-shaped renderer for semantic logs; `StreeCommand` is the entry point

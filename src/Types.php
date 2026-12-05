@@ -12,7 +12,6 @@ namespace Koriym\SemanticLogger;
  *
  * Core scalar and map types
  * @psalm-type ContextData = array<string, mixed>
- * @psalm-type JsonMap = array<string, mixed>
  * @psalm-type SchemaUrl = string
  * @psalm-type LogType = string
  * @psalm-type OperationId = string
@@ -48,7 +47,6 @@ namespace Koriym\SemanticLogger;
  * @psalm-type OperationIdSet = array<OperationId, true>
  * @psalm-type ParentByOpenId = array<OperationId, OperationId>
  * @psalm-type TypeCounts = array<LogType, int>
- * @psalm-type SchemaTypeMap = array<LogType, string>
  * @psalm-type DiagnosticCode = 'context_serialization_failed'|'close_without_open'|'close_id_mismatch'|'unclosed_at_flush'
  * @psalm-type DiagnosticData = array{
  *     code: DiagnosticCode,
@@ -117,6 +115,8 @@ namespace Koriym\SemanticLogger;
  * }
  *
  * @phpcs:enable
+ *
+ * @internal
  */
 final class Types
 {

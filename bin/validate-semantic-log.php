@@ -42,10 +42,41 @@ $logFile = $args[1];
 $schemaDir = $args[2] ?? './schemas/';
 
 try {
-    $validator = new SemanticLogValidator();
-    $validator->validate($logFile, $schemaDir, $failOnDiagnostics);
-    echo "\n🎉 Semantic log validation passed!\n";
+    $result = (new SemanticLogValidator())->validate($logFile, $schemaDir);
 } catch (Exception $e) {
     echo "\n💥 Validation failed: {$e->getMessage()}\n";
     exit(1);
 }
+
+if ($result->diagnostics !== []) {
+    printf("⚠️  The logger recorded %d diagnostic entries:\n", count($result->diagnostics));
+    foreach ($result->diagnostics as $diagnostic) {
+        echo "  {$diagnostic}\n";
+    }
+}
+
+if ($result->warnings !== []) {
+    echo "⚠️  Warnings:\n";
+    foreach ($result->warnings as $warning) {
+        echo "  {$warning}\n";
+    }
+}
+
+if ($result->violations !== []) {
+    echo "❌ Validation failed with the following violations:\n";
+    foreach ($result->violations as $violation) {
+        echo "  {$violation}\n";
+    }
+
+    echo "\n📖 For error format details, see: https://json-schema.org/understanding-json-schema/reference/generic.html#validation-keywords\n";
+    printf("\n💥 Validation failed: Validation failed with %d violations\n", count($result->violations));
+    exit(1);
+}
+
+if ($failOnDiagnostics && $result->diagnostics !== []) {
+    printf("\n💥 Validation failed: The logger recorded %d diagnostic entries\n", count($result->diagnostics));
+    exit(1);
+}
+
+echo "✅ All contexts validate successfully!\n";
+echo "\n🎉 Semantic log validation passed!\n";

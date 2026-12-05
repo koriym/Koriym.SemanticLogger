@@ -12,6 +12,7 @@ use Override;
  *
  * @psalm-import-type ContextData from Types
  * @psalm-import-type EventEntryArray from Types
+ * @internal
  */
 final class EventEntry implements JsonSerializable
 {

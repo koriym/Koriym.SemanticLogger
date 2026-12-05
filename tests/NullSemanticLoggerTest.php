@@ -23,7 +23,7 @@ final class NullSemanticLoggerTest extends TestCase
         $logger->close(new FakeContext('close'), $firstId);
 
         $log = $logger->flush();
-        $this->assertSame([], $log->records);
+        $this->assertTrue($log->isEmpty());
         $this->assertSame(
             ['$schema' => CoreSchema::LOG_URL, 'log' => []],
             $log->toArray(),

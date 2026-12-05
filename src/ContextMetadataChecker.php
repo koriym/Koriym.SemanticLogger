@@ -20,6 +20,8 @@ use const PHP_URL_SCHEME;
  * where malformed vocabulary becomes visible: context types must be lowercase
  * snake_case outside the core-owned semantic_logger_* namespace, and schema
  * URLs must be absolute URIs or ./schemas/<name>.json relative paths.
+ *
+ * @internal
  */
 final class ContextMetadataChecker
 {

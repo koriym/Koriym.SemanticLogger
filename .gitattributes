@@ -2,6 +2,7 @@
 
 # Exclude build/test files from archive
 /tests            export-ignore
+/src-stree/tests  export-ignore
 /demo             export-ignore
 /docs/css         export-ignore
 /docs/images      export-ignore
@@ -10,6 +11,8 @@
 /docs/*.md        export-ignore
 /docs/*.txt       export-ignore
 /scripts          export-ignore
+/skills           export-ignore
+/.github          export-ignore
 /build            export-ignore
 /vendor-bin       export-ignore
 /.editorconfig    export-ignore
@@ -26,6 +29,15 @@
 /mcp.example.json                export-ignore
 /mcp.other-project.example.json  export-ignore
 /CLAUDE.md        export-ignore
+/ADR.md           export-ignore
+/example.php      export-ignore
+/example-relations.php  export-ignore
+/demo-output.html export-ignore
+/full-trace.html  export-ignore
+/phpstan-baseline.neon  export-ignore
+/psalm-baseline.xml     export-ignore
+/bin/php-dev.ini  export-ignore
+/.mcp.json.example      export-ignore
 
 # Configure diff output for .php and .phar files.
 *.php diff=php

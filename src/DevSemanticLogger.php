@@ -11,6 +11,7 @@ use Koriym\SemanticLogger\Profiler\XHProfResult;
 use Override;
 
 use function array_pop;
+use function count;
 use function end;
 use function uniqid;
 
@@ -24,6 +25,9 @@ use function uniqid;
  */
 final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareInterface
 {
+    /** Operations profiled per session. Later opens pass through unprofiled, so the wrapper's state stays bounded. */
+    private const MAX_PROFILED = SemanticLogger::DEFAULT_MAX_RECORDS;
+
     /** @var array<string, PhpProfile> */
     private array $startedPhp = [];
 
@@ -36,11 +40,13 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
     /** @var XhprofSegmentsByOperationId */
     private array $xhprofSegments = [];
 
-    /** @var list<string> */
+    /** @var list<string> Profiled opens that are still open. */
     private array $openStack = [];
+
+    /** Unprofiled opens that are still open: counted, never kept. They always sit above every profiled one. */
+    private int $unprofiledDepth = 0;
     private XdebugTrace|null $activeXdebug = null;
     private XHProfResult|null $activeXhprof = null;
-    private int $depth = 0;
 
     public function __construct(
         private readonly SemanticLoggerInterface $inner,
@@ -50,13 +56,17 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
     #[Override]
     public function open(AbstractContext $context): string
     {
+        if (count($this->xdebugSegments) >= self::MAX_PROFILED) {
+            $this->unprofiledDepth++;
+
+            return $this->inner->open($context);
+        }
+
         // Stop the parent's current segment first, then call inner->open
         // OUTSIDE any active segment so logger/inner bookkeeping is not
         // attributed to either parent or child. Only after that do we start
         // the child's fresh segment.
-        if ($this->depth > 0) {
-            $this->stopAndAttachToCurrent();
-        }
+        $this->stopAndAttachToCurrent();
 
         $id = $this->inner->open($context);
 
@@ -65,7 +75,6 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
         $this->xdebugSegments[$id] = [];
         $this->xhprofSegments[$id] = [];
         $this->startNewSegment();
-        $this->depth++;
 
         return $id;
     }
@@ -73,9 +82,9 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
     #[Override]
     public function close(AbstractContext $context, string $openId): void
     {
-        $tracked = isset($this->startedPhp[$openId]) && end($this->openStack) === $openId;
+        $profiled = $this->unprofiledDepth === 0 && end($this->openStack) === $openId;
 
-        if ($tracked) {
+        if ($profiled) {
             // Stop the being's final segment and capture wallTime BEFORE
             // inner->close runs, so none of the logger plumbing (inner->close,
             // xdebug_stop_trace teardown, json writes, etc.) pollutes this
@@ -84,13 +93,16 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
             $this->wallTimes[$openId] = $this->startedPhp[$openId]->stop()->wallTime;
             unset($this->startedPhp[$openId]);
             array_pop($this->openStack);
-            $this->depth--;
+        }
+
+        if ($this->unprofiledDepth > 0 && ! isset($this->startedPhp[$openId])) {
+            $this->unprofiledDepth--;
         }
 
         $this->inner->close($context, $openId);
 
         // Returning to a parent operation: resume profiling under the parent.
-        if ($tracked && $this->depth > 0) {
+        if ($profiled && $this->openStack !== []) {
             $this->startNewSegment();
         }
     }
@@ -109,7 +121,7 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
             return $this->inner->isTopLevel();
         }
 
-        return $this->openStack === [];
+        return $this->openStack === [] && $this->unprofiledDepth === 0;
     }
 
     /** @param SchemaLinks $links */
@@ -158,7 +170,7 @@ final class DevSemanticLogger implements SemanticLoggerInterface, TopLevelAwareI
             $this->openStack = [];
             $this->activeXdebug = null;
             $this->activeXhprof = null;
-            $this->depth = 0;
+            $this->unprofiledDepth = 0;
         }
     }
 
