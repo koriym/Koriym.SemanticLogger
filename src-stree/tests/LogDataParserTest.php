@@ -506,4 +506,22 @@ final class LogDataParserTest extends TestCase
         $this->assertTrue($roots[1]->isOrphanClose);
         $this->assertTrue($roots[2]->isOrphanClose);
     }
+
+    public function testContextIsKeptWhenNoSchemaUrlIsKnown(): void
+    {
+        $roots = (new LogDataParser(__DIR__ . '/Fake/schemas'))->parseLogData([
+            'log' => [['id' => 'op_1', 'type' => 'unregistered', 'context' => ['requestId' => 'req_a1'], 'log' => []]],
+        ]);
+
+        $this->assertSame(['requestId' => 'req_a1'], $roots[0]->context);
+    }
+
+    public function testContextIsKeptWhenSchemaHasNoProperties(): void
+    {
+        $roots = (new LogDataParser(__DIR__ . '/Fake/schemas'))->parseLogData([
+            'log' => [['id' => 'op_1', 'type' => 'plain', 'schemaUrl' => 'https://example.com/schemas/plain.json', 'context' => ['requestId' => 'req_a1'], 'log' => []]],
+        ]);
+
+        $this->assertSame(['requestId' => 'req_a1'], $roots[0]->context);
+    }
 }

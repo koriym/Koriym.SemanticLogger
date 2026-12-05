@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Koriym\SemanticLogger\Stree;
 
 use PHPUnit\Framework\TestCase;
+use stdClass;
 
 use function array_map;
 use function explode;
@@ -441,5 +442,36 @@ final class SignalExtractorTest extends TestCase
             $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nnew"]),
         );
         $this->assertSame('', $this->extractor->extractCloseDiff(['state' => "ready\nold"], ['state' => "ready\nold"]));
+    }
+
+    public function testCloseDiffSkipsExcludedAndEmptyKeys(): void
+    {
+        $this->assertSame('', $this->extractor->extractCloseDiff([], ['id' => 'close_1', 'note' => '', 'count' => 0, 'obj' => new stdClass()]));
+    }
+
+    public function testFormatValueSkipsNullAndNonScalars(): void
+    {
+        $this->assertNull($this->extractor->formatValue(null));
+        $this->assertNull($this->extractor->formatValue(new stdClass()));
+    }
+
+    public function testFormatValueRendersAnEmptyArray(): void
+    {
+        $this->assertSame('[]', $this->extractor->formatValue([]));
+    }
+
+    public function testListWithNestedArrayFallsBackToItemCount(): void
+    {
+        $this->assertSame('[2 items]', $this->extractor->formatValue(['a', ['b']]));
+    }
+
+    public function testListWhoseFirstItemOverflowsFallsBackToItemCount(): void
+    {
+        $this->assertSame('[2 items]', $this->extractor->formatValue([str_repeat('x', 50), 'y']));
+    }
+
+    public function testInvalidUtf8IsCutByBytes(): void
+    {
+        $this->assertSame(str_repeat("\xff", 40) . '...(+10)', $this->extractor->formatValue(str_repeat("\xff", 50)));
     }
 }
