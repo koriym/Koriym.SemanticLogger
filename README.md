@@ -364,4 +364,5 @@ This keeps the tree compact for both humans (visual parent/child structure) and 
 
 - [Schema Portal](https://koriym.github.io/Koriym.SemanticLogger/)
 - [MIGRATION.md](MIGRATION.md) — 0.8 → 0.9 → 0.10 → 0.11 migration guides (`entries`/`kind`/`close`/`log` key history)
+- [docs/opentelemetry.md](docs/opentelemetry.md) — reading semantic logs with OpenTelemetry vocabulary
 - [CHANGELOG.md](CHANGELOG.md)
