@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Koriym\SemanticLogger\Stree;
 
 use function array_is_list;
-use function array_keys;
-use function array_map;
 use function array_pop;
 use function count;
 use function end;
@@ -57,7 +55,7 @@ final class SignalExtractor
     /**
      * Extract up to MAX_SIGNALS meaningful signals from open context.
      *
-     * @param  array<string, mixed> $context
+     * @param  array<array-key, mixed> $context
      *
      * @return string               e.g. "method=POST uri=/api/orders (+2 more)"
      */
@@ -103,8 +101,8 @@ final class SignalExtractor
     /**
      * Extract close-diff: 1–2 keys that differ from open, or are new in close.
      *
-     * @param  array<string, mixed> $openContext
-     * @param  array<string, mixed> $closeContext
+     * @param  array<array-key, mixed> $openContext
+     * @param  array<array-key, mixed> $closeContext
      *
      * @return string               e.g. "→ success=true" or "→ status=pending→done"
      */
@@ -135,7 +133,7 @@ final class SignalExtractor
     /**
      * Extract a displayable diff fragment for one close-context entry.
      *
-     * @param array<string, mixed> $openContext
+     * @param array<array-key, mixed> $openContext
      */
     private function extractCloseKeyDiff(string|int $key, mixed $value, array $openContext): string|null
     {
@@ -151,7 +149,7 @@ final class SignalExtractor
         return $this->diffForCloseKey((string) $key, $value, $formatted, $openContext);
     }
 
-    /** @param array<string, mixed> $openContext */
+    /** @param array<array-key, mixed> $openContext */
     private function diffForCloseKey(string $key, mixed $value, string $formatted, array $openContext): string|null
     {
         $label = $this->oneLine($key);
@@ -174,7 +172,7 @@ final class SignalExtractor
     /**
      * Determine if the node has a failure status from its close context or children.
      *
-     * @param array<string, mixed> $closeContext
+     * @param array<array-key, mixed> $closeContext
      */
     public function hasFailureIndicator(array $closeContext): bool
     {
@@ -203,8 +201,8 @@ final class SignalExtractor
      * otherwise casts scalars directly: unlike compact mode, --full never truncates a long
      * string or shortens a FQCN, since showing every value in full is the point of this mode.
      *
-     * @param  array<string, mixed> $context
-     * @param  int                  $maxLines Lines kept of a multi-line string value; 0 keeps them all
+     * @param  array<array-key, mixed> $context
+     * @param  int                     $maxLines Lines kept of a multi-line string value; 0 keeps them all
      *
      * @return list<string>         A leaf holding a multi-line value has "\n" between its lines
      */
@@ -220,7 +218,6 @@ final class SignalExtractor
             $qualifiedKey = $this->qualifyKey($prefix, $key);
 
             if (is_array($value)) {
-                /** @var array<string, mixed> $value */
                 $nested = $this->expandFull($value, $qualifiedKey, $maxLines);
                 foreach ($nested as $line) {
                     $lines[] = $line;
@@ -445,13 +442,6 @@ final class SignalExtractor
         return $matches[0] . '...(+' . ($length - self::MAX_STRING_LENGTH) . ')';
     }
 
-    /**
-     * Character length via PCRE's UTF-8 mode; byte length when $str is not valid UTF-8,
-     * where character counting has no defined meaning anyway. Shared by truncate() and
-     * joinWithOverflow() so the same 40-character budget means the same thing everywhere
-     * formatValue()/formatArray() apply it. Counts via preg_match_all(), not preg_split(),
-     * for the same O(1)-memory reason as truncate().
-     */
     private function charLength(string $str): int
     {
         $length = preg_match_all('/./su', $str);
@@ -462,61 +452,48 @@ final class SignalExtractor
     /** @param array<mixed> $arr */
     private function formatArray(array $arr): string
     {
-        if ($arr === []) {
-            return '[]';
-        }
-
-        // Assoc arrays: render keys (param names, property names — the structural signal).
-        if (! array_is_list($arr)) {
-            $keys = array_map($this->oneLine(...), array_keys($arr));
-
-            return $this->joinWithOverflow($keys, count($arr));
-        }
-
-        // List arrays: inline scalar values; mixed-content falls back to count.
-        $scalars = [];
-        foreach ($arr as $item) {
-            if (! is_scalar($item) && $item !== null) {
+        $list = array_is_list($arr);
+        $kept = [];
+        $remaining = self::MAX_STRING_LENGTH;
+        /** @var mixed $value */
+        foreach ($arr as $key => $value) {
+            /** @var mixed $item */
+            $item = $list ? $value : $key;
+            // A nested value anywhere in a list changes the entire display to a count.
+            if ($item !== null && ! is_scalar($item)) {
                 return '[' . count($arr) . ' items]';
             }
 
-            $scalars[] = is_bool($item) ? $this->formatBoolean($item) : $this->oneLine((string) $item);
-        }
-
-        return $this->joinWithOverflow($scalars, count($arr));
-    }
-
-    /**
-     * Join scalar parts into "[a, b, c]"; if the full list overflows
-     * MAX_STRING_LENGTH, keep as many as fit and append " +N items".
-     *
-     * @param string[] $parts
-     */
-    private function joinWithOverflow(array $parts, int $total): string
-    {
-        $inline = implode(', ', $parts);
-        if ($this->charLength($inline) <= self::MAX_STRING_LENGTH) {
-            return '[' . $inline . ']';
-        }
-
-        $kept = [];
-        $used = 0;
-        foreach ($parts as $part) {
-            $addition = ($kept === [] ? 0 : 2) + $this->charLength($part); // ", " + part
-            if ($used + $addition > self::MAX_STRING_LENGTH) {
-                break;
+            if ($remaining < 0) {
+                continue;
             }
 
-            $kept[] = $part;
-            $used += $addition;
+            $part = is_bool($item) ? $this->formatBoolean($item) : $this->oneLine((string) $item);
+            $remaining -= ($kept === [] ? 0 : 2) + $this->charLength($part);
+            if ($remaining >= 0) {
+                $kept[] = $part;
+                continue;
+            }
+
+            if (! $list) {
+                break;
+            }
+        }
+
+        return $this->formatArrayPrefix($kept, count($arr) - count($kept));
+    }
+
+    /** @param list<string> $kept */
+    private function formatArrayPrefix(array $kept, int $omitted): string
+    {
+        if ($omitted === 0) {
+            return '[' . implode(', ', $kept) . ']';
         }
 
         if ($kept === []) {
-            return '[' . $total . ' items]';
+            return '[' . $omitted . ' items]';
         }
 
-        $remaining = $total - count($kept);
-
-        return '[' . implode(', ', $kept) . ' +' . $remaining . ' items]';
+        return '[' . implode(', ', $kept) . ' +' . $omitted . ' items]';
     }
 }

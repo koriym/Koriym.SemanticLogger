@@ -55,216 +55,68 @@ final class SemanticLogValidator
             throw new InvalidArgumentException("Invalid JSON in log file: {$logFile}");
         }
 
-        $violations = [];
-        $diagnostics = [];
-        $warnings = [];
-
         if (! is_object($logData)) {
             throw new InvalidArgumentException('Log data must be an object');
         }
 
-        $schemaResolver = new SchemaResolver();
-
-        $this->validateRootSchema($logData, $schemaResolver, $violations);
-        $this->validateLog($logData, $schemaDir, $schemaResolver, $violations, $diagnostics, $warnings);
-
-        return new ValidationResult($violations, $diagnostics, $warnings);
-    }
-
-    /**
-     * Walk the root `log` list, resolving schemas and checking structural
-     * invariants (`id` uniqueness, type→schema consistency, orphan matching,
-     * interrupted intervals) that JSON Schema cannot express.
-     *
-     * @param list<string> $violations
-     * @param list<string> $diagnostics
-     * @param list<string> $warnings
-     *
-     * @param-out list<string>    $violations
-     * @param-out list<string>    $diagnostics
-     * @param-out list<string>    $warnings
-     */
-    private function validateLog(object $data, string $schemaDir, SchemaResolver $schemaResolver, array &$violations, array &$diagnostics, array &$warnings): void
-    {
-        if (! isset($data->log) || ! is_array($data->log)) {
-            return;
+        $state = new ValidationState($logData, $schemaDir, new SchemaResolver());
+        $this->validateRootSchema($logData, $state);
+        if (isset($logData->log) && is_array($logData->log)) {
+            $state->collectRecordIds($logData->log);
+            $this->validateRecords($logData->log, $state);
         }
 
-        /** @var array<array-key, mixed> $log */
-        $log = $data->log;
-
-        /** @var array<string, string> $types */
-        $types = $schemaResolver->extractTypesMap($data);
-
-        /** @var array<string, bool> $recordIds */
-        $recordIds = [];
-        $this->collectRecordIds($log, $recordIds);
-
-        /** @var array<string, string> $seenIds */
-        $seenIds = [];
-
-        $this->validateRootRecords($log, $schemaDir, $types, $schemaResolver, $seenIds, $recordIds, $violations, $diagnostics, $warnings);
+        return new ValidationResult($state->violations, $state->diagnostics, $state->warnings);
     }
 
-    /**
-     * Collect the ids of every record (interval/point, not orphan closes) in
-     * the tree, so a root orphan's `openId` can be checked against the whole
-     * document, not just the root scope.
-     *
-     * @param array<array-key, mixed> $records
-     * @param array<string, bool>     $recordIds
-     *
-     * @param-out array<string, bool> $recordIds
-     */
-    private function collectRecordIds(array $records, array &$recordIds): void
-    {
-        foreach ($records as $record) {
-            if (! is_object($record) || isset($record->openId)) {
-                continue;
-            }
-
-            if (isset($record->id) && is_string($record->id)) {
-                $recordIds[$record->id] = true;
-            }
-
-            if (isset($record->log) && is_array($record->log)) {
-                $this->collectRecordIds($record->log, $recordIds);
-            }
-        }
-    }
-
-    /**
-     * @param array<array-key, mixed> $records
-     * @param array<string, string>   $types
-     * @param array<string, string>   $seenIds
-     * @param array<string, bool>     $recordIds
-     * @param list<string>            $violations
-     * @param list<string>            $diagnostics
-     * @param list<string>            $warnings
-     *
-     * @param-out array<string, string> $seenIds
-     * @param-out list<string>          $violations
-     * @param-out list<string>          $diagnostics
-     * @param-out list<string>          $warnings
-     */
-    private function validateRootRecords(array $records, string $schemaDir, array $types, SchemaResolver $schemaResolver, array &$seenIds, array $recordIds, array &$violations, array &$diagnostics, array &$warnings): void
+    /** @param array<array-key, mixed> $records */
+    private function validateRecords(array $records, ValidationState $state, string|null $parentPath = null): void
     {
         foreach ($records as $index => $record) {
             if (! is_object($record)) {
                 continue;
             }
 
-            $path = "log[{$index}]";
-
-            if (isset($record->openId)) {
-                $this->validateOrphanClose($record, $schemaDir, $types, $schemaResolver, $seenIds, $recordIds, $path, $violations, $diagnostics);
+            $path = $parentPath === null ? "log[{$index}]" : "{$parentPath}.log[{$index}]";
+            if ($parentPath === null && isset($record->openId)) {
+                $this->validateEntry($record, 'orphan close', $path, $state);
+                $state->checkOrphan($record, $path);
 
                 continue;
             }
 
-            $this->validateRecord($record, $schemaDir, $types, $schemaResolver, $seenIds, $path, $violations, $diagnostics, $warnings);
+            $this->validateRecord($record, $path, $state);
         }
     }
 
-    /**
-     * @param array<array-key, mixed> $records
-     * @param array<string, string>   $types
-     * @param array<string, string>   $seenIds
-     * @param list<string>            $violations
-     * @param list<string>            $diagnostics
-     * @param list<string>            $warnings
-     *
-     * @param-out array<string, string> $seenIds
-     * @param-out list<string>          $violations
-     * @param-out list<string>          $diagnostics
-     * @param-out list<string>          $warnings
-     */
-    private function validateNestedRecords(array $records, string $schemaDir, array $types, SchemaResolver $schemaResolver, array &$seenIds, string $path, array &$violations, array &$diagnostics, array &$warnings): void
+    private function validateRecord(object $record, string $path, ValidationState $state): void
     {
-        foreach ($records as $index => $record) {
-            if (! is_object($record)) {
-                continue;
-            }
-
-            $this->validateRecord($record, $schemaDir, $types, $schemaResolver, $seenIds, "{$path}[{$index}]", $violations, $diagnostics, $warnings);
-        }
-    }
-
-    /**
-     * Validate one record (completed interval, interrupted interval, or
-     * point) and recurse into its `log`/`close`.
-     *
-     * @param array<string, string> $types
-     * @param array<string, string> $seenIds
-     * @param list<string>          $violations
-     * @param list<string>          $diagnostics
-     * @param list<string>          $warnings
-     *
-     * @param-out array<string, string> $seenIds
-     * @param-out list<string>          $violations
-     * @param-out list<string>          $diagnostics
-     * @param-out list<string>          $warnings
-     */
-    private function validateRecord(object $record, string $schemaDir, array $types, SchemaResolver $schemaResolver, array &$seenIds, string $path, array &$violations, array &$diagnostics, array &$warnings): void
-    {
-        $kind = $this->recordKind($record);
-
-        $this->checkId($record, $seenIds, $kind, $path, $violations);
-        $this->validateContext($record, $kind, $schemaDir, $types, $schemaResolver, $path, $violations, $diagnostics);
+        $this->validateEntry($record, $this->recordKind($record), $path, $state);
 
         $hasLog = isset($record->log) && is_array($record->log);
         $hasClose = isset($record->close) && is_object($record->close);
 
         if ($hasLog && ! $hasClose) {
-            $warnings[] = "interval {$path}: unclosed (log present without a matching close)";
+            $state->warnings[] = "interval {$path}: unclosed (log present without a matching close)";
         }
 
         if (($record->type ?? null) === CoreSchema::TRUNCATED_TYPE) {
-            $warnings[] = $this->truncationWarning($record, $path);
+            $state->warnings[] = $this->truncationWarning($record, $path);
         }
 
         if ($hasLog) {
             /** @var array<array-key, mixed> $nested */
             $nested = $record->log;
-            $this->validateNestedRecords($nested, $schemaDir, $types, $schemaResolver, $seenIds, "{$path}.log", $violations, $diagnostics, $warnings);
+            $this->validateRecords($nested, $state, $path);
         }
 
         if (! $hasClose) {
             return;
         }
 
-        $closePath = "{$path}.close";
         /** @var object $close */
         $close = $record->close;
-        $this->checkId($close, $seenIds, 'close', $closePath, $violations);
-        $this->validateContext($close, 'close', $schemaDir, $types, $schemaResolver, $closePath, $violations, $diagnostics);
-    }
-
-    /**
-     * Validate a root orphan close and check whether its `openId` names a
-     * record that exists in this document — a close that the writer would
-     * have matched, so an orphan naming it is a double close.
-     *
-     * @param array<string, string> $types
-     * @param array<string, string> $seenIds
-     * @param array<string, bool>   $recordIds
-     * @param list<string>          $violations
-     * @param list<string>          $diagnostics
-     *
-     * @param-out array<string, string> $seenIds
-     * @param-out list<string>          $violations
-     * @param-out list<string>          $diagnostics
-     */
-    private function validateOrphanClose(object $orphan, string $schemaDir, array $types, SchemaResolver $schemaResolver, array &$seenIds, array $recordIds, string $path, array &$violations, array &$diagnostics): void
-    {
-        $this->checkId($orphan, $seenIds, 'orphan close', $path, $violations);
-        $this->validateContext($orphan, 'orphan close', $schemaDir, $types, $schemaResolver, $path, $violations, $diagnostics);
-
-        /** @var mixed $openId */
-        $openId = $orphan->openId ?? null;
-        if (is_string($openId) && isset($recordIds[$openId])) {
-            $violations[] = "orphan close {$path}: openId '{$openId}' names a record in this document: double close";
-        }
+        $this->validateEntry($close, 'close', "{$path}.close", $state);
     }
 
     /** A record is an interval when it carries `close` or `log` (even empty); otherwise it is a point. */
@@ -277,45 +129,9 @@ final class SemanticLogValidator
         return 'point';
     }
 
-    /**
-     * @param array<string, string> $seenIds
-     * @param list<string>          $violations
-     *
-     * @param-out array<string, string> $seenIds
-     * @param-out list<string>          $violations
-     */
-    private function checkId(object $entry, array &$seenIds, string $kind, string $path, array &$violations): void
+    private function validateEntry(object $contextData, string $kind, string $path, ValidationState $state): void
     {
-        if (! isset($entry->id) || ! is_string($entry->id)) {
-            return;
-        }
-
-        $id = $entry->id;
-        if (isset($seenIds[$id])) {
-            $violations[] = "{$kind} {$path}: duplicate id '{$id}' (already used at {$seenIds[$id]})";
-
-            return;
-        }
-
-        $seenIds[$id] = $path;
-    }
-
-    /**
-     * Validate a single context against its schema.
-     *
-     * Logger-owned diagnostic entries are collected with their own severity and
-     * validated against the schemas bundled with this package. User entries get
-     * the static metadata checks the runtime deliberately does not enforce.
-     *
-     * @param array<string, string> $types
-     * @param list<string>          $violations
-     * @param list<string>          $diagnostics
-     *
-     * @param-out list<string>          $violations
-     * @param-out list<string>          $diagnostics
-     */
-    private function validateContext(object $contextData, string $kind, string $schemaDir, array $types, SchemaResolver $schemaResolver, string $path, array &$violations, array &$diagnostics): void
-    {
+        $state->checkId($contextData, $kind, $path);
         if (! isset($contextData->context, $contextData->type)) {
             return;
         }
@@ -323,71 +139,50 @@ final class SemanticLogValidator
         /** @var mixed $type */
         $type = $contextData->type;
         if (is_string($type) && $this->coreDiagnostic->isDiagnosticType($type)) {
-            $diagnostics[] = $this->coreDiagnostic->describe($contextData, $path, $type);
-            $this->validateCoreDiagnostic($contextData, $type, $kind, $path, $types, $violations, $schemaResolver);
+            $state->diagnostics[] = $this->coreDiagnostic->describe($contextData, $path, $type);
+            $this->validateCoreDiagnostic($contextData, $type, $kind, $path, $state);
 
             return;
         }
 
-        // Reaching the record limit is a size bound, not a logging failure:
-        // the marker is schema-checked like a diagnostic but never counts as one.
+        // Truncation uses a bundled schema but is a warning, not a diagnostic.
         if ($type === CoreSchema::TRUNCATED_TYPE) {
-            $this->validateCoreDiagnostic($contextData, $type, $kind, $path, $types, $violations, $schemaResolver);
+            $this->validateCoreDiagnostic($contextData, $type, $kind, $path, $state);
 
             return;
         }
 
         if (! is_string($type)) {
-            $metadataViolations = $this->metadataChecker->check($contextData, $path);
-            array_push($violations, ...$metadataViolations);
+            array_push($state->violations, ...$this->metadataChecker->check($contextData, $path));
 
             return;
         }
 
-        $schemaUrl = $schemaResolver->resolveSchemaUrl($contextData, $type, $types, $kind, $path, $violations);
+        $schemaUrl = $state->resolver->resolveSchemaUrl($contextData, $type, $state->types, $kind, $path, $state->violations);
         if ($schemaUrl === null) {
             return;
         }
 
-        // Metadata checks (type pattern, schemaUrl format) run against the
-        // resolved schema URL, so a compact-form record (schema only known
-        // through document-level `types`) is checked the same as one that
-        // carries its own `schemaUrl`.
-        $metadataViolations = $this->metadataChecker->check($schemaResolver->withResolvedSchemaUrl($contextData, $schemaUrl), $path);
+        $metadataViolations = $this->metadataChecker->check($state->resolver->withResolvedSchemaUrl($contextData, $schemaUrl), $path);
         if ($metadataViolations !== []) {
-            array_push($violations, ...$metadataViolations);
+            array_push($state->violations, ...$metadataViolations);
 
             return;
         }
 
-        $this->validateSingleContext($contextData, $schemaUrl, $schemaDir, $kind, $path, $violations, $schemaResolver);
+        $this->validateSingleContext($contextData, $schemaUrl, $kind, $path, $state);
     }
 
-    /**
-     * Core diagnostic entries are validated against the schemas bundled with
-     * this package, selected by the canonical type-to-URL mapping — an entry
-     * whose URL (own `schemaUrl`, or `types[type]` in the compact form)
-     * disagrees with its core type is rejected before any schema load.
-     *
-     * @param object                $entry      the core-owned diagnostic entry
-     * @param string                $type       the entry's core-owned type
-     * @param array<string, string> $types
-     * @param list<string>          $violations
-     *
-     * @param-out list<string>    $violations
-     */
-    private function validateCoreDiagnostic(object $entry, string $type, string $kind, string $path, array $types, array &$violations, SchemaResolver $schemaResolver): void
+    private function validateCoreDiagnostic(object $entry, string $type, string $kind, string $path, ValidationState $state): void
     {
         $canonicalUrl = $this->coreDiagnostic->schemaUrlFor($type);
-        // The same resolution as user records: an own schemaUrl that disagrees
-        // with types[type] is a violation, not silently preferred.
-        $schemaUrl = $schemaResolver->resolveSchemaUrl($entry, $type, $types, $kind, $path, $violations);
+        $schemaUrl = $state->resolver->resolveSchemaUrl($entry, $type, $state->types, $kind, $path, $state->violations);
         if ($schemaUrl === null) {
             return;
         }
 
         if ($canonicalUrl === null || $schemaUrl !== $canonicalUrl) {
-            $violations[] = "{$kind} {$path}: core diagnostic '{$type}' must use the canonical schema URL: {$canonicalUrl}";
+            $state->violations[] = "{$kind} {$path}: core diagnostic '{$type}' must use the canonical schema URL: {$canonicalUrl}";
 
             return;
         }
@@ -396,115 +191,73 @@ final class SemanticLogValidator
         $schemaFile = dirname(__DIR__) . '/docs/schemas/' . $filename;
         // @codeCoverageIgnoreStart
         if (! file_exists($schemaFile)) {
-            $violations[] = "{$kind} {$path}: bundled core schema not found: {$filename}";
+            $state->violations[] = "{$kind} {$path}: bundled core schema not found: {$filename}";
 
             return;
         }
 
         // @codeCoverageIgnoreEnd
 
-        $schema = $schemaResolver->loadSchema($schemaFile, $kind, $path, $violations);
+        $schema = $state->resolver->loadSchema($schemaFile, $kind, $path, $state->violations);
         if ($schema === null) {
             return; // @codeCoverageIgnore
         }
 
         $context = $entry->context ?? null;
         if (! is_object($context)) {
-            $violations[] = "{$kind} {$path}: invalid context structure";
+            $state->violations[] = "{$kind} {$path}: invalid context structure";
 
             return;
         }
 
-        $type = isset($entry->type) && is_string($entry->type) ? $entry->type : '';
-        $this->performValidation($context, $schema, $type, $kind, $path, $violations);
+        $this->performValidation($context, $schema, "{$kind} {$path}.context ({$type})", $state);
     }
 
-    /**
-     * @param list<string> $violations
-     *
-     * @param-out list<string>    $violations
-     */
-    private function validateSingleContext(object $contextData, string $schemaUrl, string $schemaDir, string $kind, string $path, array &$violations, SchemaResolver $schemaResolver): void
+    private function validateSingleContext(object $contextData, string $schemaUrl, string $kind, string $path, ValidationState $state): void
     {
         $type = $contextData->type ?? null;
         $context = $contextData->context ?? null;
 
         if (! is_string($type) || ! is_object($context)) {
-            $violations[] = "{$kind} {$path}: invalid context structure";
+            $state->violations[] = "{$kind} {$path}: invalid context structure";
 
             return;
         }
 
-        $schemaFile = $schemaResolver->resolveSchemaPath($schemaUrl, $schemaDir);
+        $schemaFile = $state->resolver->resolveSchemaPath($schemaUrl, $state->schemaDir);
         if ($schemaFile === null) {
-            $violations[] = "{$kind} {$path}: schema file not found: {$schemaUrl}";
+            $state->violations[] = "{$kind} {$path}: schema file not found: {$schemaUrl}";
 
             return;
         }
 
-        $schema = $schemaResolver->loadSchema($schemaFile, $kind, $path, $violations);
+        $schema = $state->resolver->loadSchema($schemaFile, $kind, $path, $state->violations);
         if ($schema === null) {
             return;
         }
 
-        $this->performValidation($context, $schema, $type, $kind, $path, $violations);
+        $this->performValidation($context, $schema, "{$kind} {$path}.context ({$type})", $state);
     }
 
-    /**
-     * @param list<string> $violations
-     *
-     * @param-out list<string>    $violations
-     */
-    private function performValidation(object $context, object $schema, string $type, string $kind, string $path, array &$violations): void
-    {
-        $validator = new Validator();
-        $validator->validate($context, $schema);
-
-        if ($validator->isValid()) {
-            return;
-        }
-
-        $this->addValidationErrors($validator, $type, $kind, $path, $violations);
-    }
-
-    /**
-     * @param list<string> $violations
-     *
-     * @param-out list<string> $violations
-     */
-    private function addValidationErrors(Validator $validator, string $type, string $kind, string $path, array &$violations): void
-    {
-        foreach ($validator->getErrors() as $error) {
-            if (! is_array($error)) {
-                continue; // @codeCoverageIgnore
-            }
-
-            $property = isset($error['property']) && is_string($error['property']) ? $error['property'] : '';
-            $message = isset($error['message']) && is_string($error['message']) ? $error['message'] : 'Validation failed';
-            $violations[] = "{$kind} {$path}.context ({$type}): {$message} at '{$property}'";
-        }
-    }
-
-    /**
-     * @param list<string> $violations
-     *
-     * @param-out list<string> $violations
-     */
-    private function validateRootSchema(object $logData, SchemaResolver $schemaResolver, array &$violations): void
+    private function validateRootSchema(object $logData, ValidationState $state): void
     {
         $schemaFile = dirname(__DIR__) . '/docs/schemas/semantic-log.json';
         if (! file_exists($schemaFile)) {
             throw new RuntimeException("Bundled semantic-log schema not found: {$schemaFile}"); // @codeCoverageIgnore
         }
 
-        $schema = $schemaResolver->loadSchema($schemaFile, 'root', 'root', $violations);
+        $schema = $state->resolver->loadSchema($schemaFile, 'root', 'root', $state->violations);
         if ($schema === null) {
             return; // @codeCoverageIgnore
         }
 
-        $validator = new Validator();
-        $validator->validate($logData, $schema);
+        $this->performValidation($logData, $schema, 'root', $state);
+    }
 
+    private function performValidation(object $context, object $schema, string $location, ValidationState $state): void
+    {
+        $validator = new Validator();
+        $validator->validate($context, $schema);
         if ($validator->isValid()) {
             return;
         }
@@ -516,7 +269,7 @@ final class SemanticLogValidator
 
             $property = isset($error['property']) && is_string($error['property']) ? $error['property'] : '';
             $message = isset($error['message']) && is_string($error['message']) ? $error['message'] : 'Validation failed';
-            $violations[] = "root: {$message} at '{$property}'";
+            $state->violations[] = "{$location}: {$message} at '{$property}'";
         }
     }
 

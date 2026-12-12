@@ -16,7 +16,7 @@ final class ValidationCompleteAdapter implements RequestAdapterInterface
         return $type === 'validation_complete';
     }
 
-    /** @param array<string, mixed> $context */
+    /** @param array<array-key, mixed> $context */
     public function execute(array $context): mixed
     {
         // This adapter should not be called for requests

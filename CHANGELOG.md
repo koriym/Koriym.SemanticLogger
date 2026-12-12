@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** — In `src-stree/`, `StreeCommand`, `LogDataParser`, `SignalExtractor`, the exceptions that extend `Exception\RuntimeException` and `FormatterRegistry::get()` are `@internal`. The public types are `TreeRenderer`, `RenderConfig`, `FormatterRegistry`, `NodeFormatterInterface`, `TreeNode` and `Exception\RuntimeException`.
 - **BREAKING** — stree renders every node type the same way. The built-in forms of `becoming_open`, `being_open` and `being_final_open` are gone; to render a type's open line in its own form, declare a formatter under `extra.stree.formatters`. A close line shows `final` beside `exit` like any other key, and no formatter replaces a close line.
 - A multi-line value takes one line in the compact tree (`first line ...(+N lines)`), and the lines a formatter returns after the first are indented under a nested node; under a root node they start at the left edge.
+- Contexts in `LogJson::toArray()` and `TreeNode::$context`, `$closeContext` and `$closeProfile` are typed `array<array-key, mixed>`. Code that assumes string keys may be reported by static analysis.
 
 ### Removed
 - **BREAKING** — `DevLogger`. Write `json_encode($logger->flush())` to a file yourself.

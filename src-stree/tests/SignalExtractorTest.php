@@ -203,6 +203,14 @@ final class SignalExtractorTest extends TestCase
         $this->assertStringContainsString(' items]', $result);
     }
 
+    public function testArrayOverflowKeepsOnlyTheFittingPrefix(): void
+    {
+        $exact = str_repeat('a', 40);
+        $this->assertSame('[' . $exact . ' +2 items]', $this->extractor->formatValue([$exact, 'b', '']));
+        $this->assertSame('[3 items]', $this->extractor->formatValue([$exact, 'b', ['nested']]));
+        $this->assertSame('[2 items]', $this->extractor->formatValue([$exact . 'a', 'b']));
+    }
+
     public function testArrayPartialOverflowBudgetIsCharWiseNotByteWise(): void
     {
         // Twelve 2-character Japanese words, 6 bytes each: a byte-wise budget keeps only

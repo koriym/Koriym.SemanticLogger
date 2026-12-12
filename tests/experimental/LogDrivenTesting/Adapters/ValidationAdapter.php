@@ -19,7 +19,7 @@ final class ValidationAdapter implements RequestAdapterInterface
         return $type === 'validation';
     }
 
-    /** @param array<string, mixed> $context */
+    /** @param array<array-key, mixed> $context */
     public function execute(array $context): mixed
     {
         // Simulate validation logic

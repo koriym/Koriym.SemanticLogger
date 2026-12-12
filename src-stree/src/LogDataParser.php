@@ -7,11 +7,7 @@ namespace Koriym\SemanticLogger\Stree;
 use Koriym\SemanticLogger\SchemaResolver;
 use Koriym\SemanticLogger\Stree\Exception\RuntimeException;
 
-use function array_combine;
 use function array_key_exists;
-use function array_keys;
-use function array_map;
-use function array_values;
 use function file_get_contents;
 use function is_array;
 use function is_file;
@@ -70,7 +66,7 @@ final class LogDataParser
     /**
      * @param array<array-key, mixed> $items
      *
-     * @return list<array<string, mixed>>
+     * @return list<array<array-key, mixed>>
      */
     private function arrayItems(array $items): array
     {
@@ -81,31 +77,31 @@ final class LogDataParser
                 continue;
             }
 
-            $result[] = $this->normalizeMap($item);
+            $result[] = $item;
         }
 
         return $result;
     }
 
-    /** @param array<string, mixed> $entry */
+    /** @param array<array-key, mixed> $entry */
     private function isInterval(array $entry): bool
     {
         return array_key_exists('close', $entry) || array_key_exists('log', $entry);
     }
 
-    /** @param array<string, mixed> $entry */
+    /** @param array<array-key, mixed> $entry */
     private function isOrphan(array $entry): bool
     {
         return array_key_exists('openId', $entry);
     }
 
-    /** @param array<string, mixed> $entry */
+    /** @param array<array-key, mixed> $entry */
     private function parseEntry(array $entry): TreeNode
     {
         return $this->isInterval($entry) ? $this->parseOpen($entry) : $this->parseEvent($entry);
     }
 
-    /** @param array<string, mixed> $entry */
+    /** @param array<array-key, mixed> $entry */
     private function parseOpen(array $entry): TreeNode
     {
         $context = $this->contextOf($entry);
@@ -116,7 +112,7 @@ final class LogDataParser
             }
         }
 
-        $close = array_key_exists('close', $entry) && is_array($entry['close']) ? $this->normalizeMap($entry['close']) : null;
+        $close = array_key_exists('close', $entry) && is_array($entry['close']) ? $entry['close'] : null;
 
         return new TreeNode(
             $this->stringifyScalar($entry['id'] ?? null, 'unknown'),
@@ -130,7 +126,7 @@ final class LogDataParser
         );
     }
 
-    /** @param array<string, mixed> $entry */
+    /** @param array<array-key, mixed> $entry */
     private function parseEvent(array $entry): TreeNode
     {
         $context = $this->contextOf($entry);
@@ -144,7 +140,7 @@ final class LogDataParser
         );
     }
 
-    /** @param array<string, mixed> $closeEntry */
+    /** @param array<array-key, mixed> $closeEntry */
     private function createOrphanCloseNode(array $closeEntry): TreeNode
     {
         $context = $this->contextOf($closeEntry);
@@ -171,9 +167,9 @@ final class LogDataParser
     }
 
     /**
-     * @param array<string, mixed> $entry
+     * @param array<array-key, mixed> $entry
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     private function contextOf(array $entry): array
     {
@@ -183,7 +179,6 @@ final class LogDataParser
             return [];
         }
 
-        $context = $this->normalizeMap($context);
         $schema = $this->schemaOf($entry);
 
         return $schema === null ? $context : $this->maskVolatile($context, $schema);
@@ -210,7 +205,7 @@ final class LogDataParser
     }
 
     /**
-     * @param array<string, mixed> $entry
+     * @param array<array-key, mixed> $entry
      *
      * @return array<array-key, mixed>|null
      */
@@ -247,10 +242,10 @@ final class LogDataParser
     /**
      * Follows nested `properties` only; `$ref`, `allOf` and `items` are not resolved.
      *
-     * @param array<string, mixed>    $context
+     * @param array<array-key, mixed> $context
      * @param array<array-key, mixed> $schema
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     private function maskVolatile(array $context, array $schema): array
     {
@@ -273,7 +268,7 @@ final class LogDataParser
             }
 
             if (is_array($context[$key])) {
-                $context[$key] = $this->maskVolatile($this->normalizeMap($context[$key]), $propertySchema);
+                $context[$key] = $this->maskVolatile($context[$key], $propertySchema);
             }
         }
 
@@ -281,19 +276,19 @@ final class LogDataParser
     }
 
     /**
-     * @param array<string, mixed> $entry
+     * @param array<array-key, mixed> $entry
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     private function profileOf(array $entry): array
     {
         /** @var mixed $profile */
         $profile = $entry['profile'] ?? [];
 
-        return is_array($profile) ? $this->normalizeMap($profile) : [];
+        return is_array($profile) ? $profile : [];
     }
 
-    /** @param array<string, mixed> $context */
+    /** @param array<array-key, mixed> $context */
     private function extractExecutionTime(array $context): float
     {
         $timeFields = [
@@ -320,21 +315,5 @@ final class LogDataParser
     private function stringifyScalar(mixed $value, string $default): string
     {
         return is_scalar($value) ? (string) $value : $default;
-    }
-
-    /**
-     * @param array<array-key, mixed> $values
-     *
-     * @return array<string, mixed>
-     */
-    private function normalizeMap(array $values): array
-    {
-        if ($values === []) {
-            return [];
-        }
-
-        $keys = array_map(static fn (int|string $key): string => (string) $key, array_keys($values));
-
-        return array_combine($keys, array_values($values));
     }
 }

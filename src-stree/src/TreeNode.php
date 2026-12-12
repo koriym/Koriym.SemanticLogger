@@ -20,12 +20,12 @@ final class TreeNode
     public readonly string $status;
 
     /**
-     * @param array<string, mixed> $context
-     * @param list<TreeNode>       $children
-     * @param array<string, mixed> $closeContext
-     * @param array<string, mixed> $closeProfile
-     * @param bool                 $isEvent       A point recorded inside its parent
-     * @param bool                 $isOrphanClose A close whose open is not in the log
+     * @param array<array-key, mixed> $context
+     * @param list<TreeNode>          $children
+     * @param array<array-key, mixed> $closeContext
+     * @param array<array-key, mixed> $closeProfile
+     * @param bool                    $isEvent       A point recorded inside its parent
+     * @param bool                    $isOrphanClose A close whose open is not in the log
      *
      * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
      * @SuppressWarnings("PHPMD.ExcessiveParameterList")

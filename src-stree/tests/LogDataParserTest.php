@@ -81,6 +81,23 @@ final class LogDataParserTest extends TestCase
         return $entry;
     }
 
+    public function testNumericPropertyNamesSurviveParsing(): void
+    {
+        $context = [0 => 'first', '001' => 'code', -1 => 'last'];
+        $roots = (new LogDataParser())->parseLogData([
+            'log' => [
+                [
+                    'context' => $context,
+                    'close' => ['context' => $context, 'profile' => $context],
+                ],
+            ],
+        ]);
+
+        $this->assertSame($context, $roots[0]->context);
+        $this->assertSame($context, $roots[0]->closeContext);
+        $this->assertSame($context, $roots[0]->closeProfile);
+    }
+
     public function testParseBasicLogData(): void
     {
         [$tree] = (new LogDataParser())->parseLogData([

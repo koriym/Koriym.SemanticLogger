@@ -190,6 +190,23 @@ final class LogSessionTest extends TestCase
         $this->assertSame('end_1', $array['log'][1]['close']['id'] ?? null);
     }
 
+    public function testPathsIntoTheSameCycleStayAtRootInRecordOrder(): void
+    {
+        $records = [
+            $this->open('first', 'a'),
+            $this->open('a', 'b'),
+            $this->open('b', 'a'),
+            $this->open('second', 'first'),
+            $this->close('stray', 'unknown'),
+            $this->event('note', 'second'),
+        ];
+
+        $log = (new LogJson(self::SCHEMA, $records))->toArray()['log'];
+
+        $this->assertSame(['first', 'a', 'b', 'second', 'stray'], $this->ids($log));
+        $this->assertSame(['note'], $this->ids($this->children($log[3])));
+    }
+
     public function testLinksArePresentOnlyWhenNotEmpty(): void
     {
         $links = [['rel' => 'source', 'href' => 'https://example.com/source']];

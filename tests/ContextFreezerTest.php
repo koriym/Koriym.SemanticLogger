@@ -20,6 +20,18 @@ final class ContextFreezerTest extends TestCase
         $this->assertSame(['serialized' => 'value'], $frozen['context']);
     }
 
+    public function testFreezePreservesNumericObjectProperties(): void
+    {
+        $context = new class extends AbstractContext implements JsonSerializable {
+            public function jsonSerialize(): object
+            {
+                return (object) ['0' => 'first', '001' => 'code', '-1' => 'last'];
+            }
+        };
+
+        $this->assertSame([0 => 'first', '001' => 'code', -1 => 'last'], (new ContextFreezer())->freezeData($context));
+    }
+
     public function testFreezePreservesDtoResultFromJsonSerialize(): void
     {
         // The same guarantee holds when jsonSerialize() returns a DTO (any
