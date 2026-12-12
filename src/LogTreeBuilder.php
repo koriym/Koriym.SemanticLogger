@@ -124,7 +124,7 @@ final class LogTreeBuilder
      * @param ScopedRecordList $records
      * @param OperationIdSet   $openIds
      *
-     * @return ParentByOpenId Only links whose parent chain reaches the root.
+     * @return ParentByOpenId The scope of each open with a known parent: that parent, or '' (root) when its chain enters a cycle.
      */
     private function parentOf(array $records, array $openIds): array
     {
