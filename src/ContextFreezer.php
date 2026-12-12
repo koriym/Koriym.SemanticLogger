@@ -8,10 +8,7 @@ use JsonSerializable;
 use stdClass;
 use Throwable;
 
-use function array_combine;
 use function array_keys;
-use function array_map;
-use function array_values;
 use function get_debug_type;
 use function get_object_vars;
 use function is_array;
@@ -19,7 +16,6 @@ use function is_object;
 use function is_string;
 use function json_decode;
 use function json_encode;
-use function strval;
 
 use const JSON_PRESERVE_ZERO_FRACTION;
 use const JSON_THROW_ON_ERROR;
@@ -97,10 +93,7 @@ final class ContextFreezer
             // the legacy public-property fallback instead of storing them.
         }
 
-        /** @var ContextData $publicProperties */
-        $publicProperties = get_object_vars($context);
-
-        return $this->freezeArray($publicProperties);
+        return $this->freezeArray(get_object_vars($context));
     }
 
     /**
@@ -118,22 +111,7 @@ final class ContextFreezer
     /** @return ContextData */
     private function contextFromDecoded(mixed $frozen): array
     {
-        if (is_array($frozen)) {
-            // Only an empty PHP context reaches this JSON-list branch.
-            return [];
-        }
-
-        if (! $frozen instanceof stdClass) {
-            return [];
-        }
-
-        $properties = get_object_vars($frozen);
-        $keys = array_map(
-            static fn (int|string $key): string => strval($key),
-            array_keys($properties),
-        );
-
-        return array_combine($keys, array_values($properties));
+        return $frozen instanceof stdClass ? get_object_vars($frozen) : [];
     }
 
     /** @param array<mixed> $context */

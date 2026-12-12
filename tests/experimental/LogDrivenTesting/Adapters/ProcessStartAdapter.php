@@ -19,7 +19,7 @@ final class ProcessStartAdapter implements RequestAdapterInterface
         return $type === 'process_start';
     }
 
-    /** @param array<string, mixed> $context */
+    /** @param array<array-key, mixed> $context */
     public function execute(array $context): mixed
     {
         // Simulate process start logic

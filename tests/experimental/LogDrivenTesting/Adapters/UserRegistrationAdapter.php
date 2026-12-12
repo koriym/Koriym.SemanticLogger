@@ -16,7 +16,7 @@ final class UserRegistrationAdapter implements RequestAdapterInterface
         return $type === 'user_registration';
     }
 
-    /** @param array<string, mixed> $context */
+    /** @param array<array-key, mixed> $context */
     public function execute(array $context): mixed
     {
         // Simulate user registration logic

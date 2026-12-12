@@ -112,9 +112,7 @@ final class LogTreeBuilder
     private function scopeKey(OpenEntry|EventEntry $record, array $openIds, array $parentOf): string
     {
         if ($record instanceof OpenEntry) {
-            $parentId = $parentOf[$record->id] ?? null;
-
-            return $parentId !== null && $this->reachesRoot($parentId, $parentOf) ? $parentId : '';
+            return $parentOf[$record->id] ?? '';
         }
 
         $openId = $record->openId;
@@ -126,7 +124,7 @@ final class LogTreeBuilder
      * @param ScopedRecordList $records
      * @param OperationIdSet   $openIds
      *
-     * @return ParentByOpenId Only parents that are opens in this log, never the open itself.
+     * @return ParentByOpenId Only links whose parent chain reaches the root.
      */
     private function parentOf(array $records, array $openIds): array
     {
@@ -144,23 +142,36 @@ final class LogTreeBuilder
             $parentOf[$record->id] = $parentId;
         }
 
-        return $parentOf;
+        return $this->rootedParents($parentOf);
     }
 
-    /** @param ParentByOpenId $parentOf */
-    private function reachesRoot(string $id, array $parentOf): bool
+    /**
+     * @param ParentByOpenId $parents
+     *
+     * @return ParentByOpenId
+     */
+    private function rootedParents(array $parents): array
     {
-        $seen = [];
-        while (isset($parentOf[$id])) {
-            if (isset($seen[$id])) {
-                return false;
+        $resolved = [];
+        foreach ($parents as $id => $parent) {
+            if (isset($resolved[$id])) {
+                continue;
             }
 
-            $seen[$id] = true;
-            $id = $parentOf[$id];
+            $path = [$id => $parent];
+            while (isset($parents[$parent]) && ! isset($resolved[$parent]) && ! isset($path[$parent])) {
+                $path[$parent] = $parents[$parent];
+                $parent = $parents[$parent];
+            }
+
+            // A path entering a cycle belongs at the root, including later paths into it.
+            $cyclic = isset($path[$parent]) || ($resolved[$parent] ?? null) === '';
+            foreach ($path as $child => $directParent) {
+                $resolved[$child] = $cyclic ? '' : $directParent;
+            }
         }
 
-        return true;
+        return $resolved;
     }
 
     /**

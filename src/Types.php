@@ -11,7 +11,7 @@ namespace Koriym\SemanticLogger;
  * @psalm-suppress UnusedClass
  *
  * Core scalar and map types
- * @psalm-type ContextData = array<string, mixed>
+ * @psalm-type ContextData = array<array-key, mixed>
  * @psalm-type SchemaUrl = string
  * @psalm-type LogType = string
  * @psalm-type OperationId = string
@@ -45,8 +45,10 @@ namespace Koriym\SemanticLogger;
  * @psalm-type RecordsByScope = array<string, ScopedRecordList>
  * @psalm-type CloseByOpenIdMap = array<string, CloseEntry>
  * @psalm-type OperationIdSet = array<OperationId, true>
+ * @psalm-type RecordPaths = array<OperationId, string>
  * @psalm-type ParentByOpenId = array<OperationId, OperationId>
  * @psalm-type TypeCounts = array<LogType, int>
+ * @psalm-type SchemaTypeMap = array<LogType, string>
  * @psalm-type DiagnosticCode = 'context_serialization_failed'|'close_without_open'|'close_id_mismatch'|'unclosed_at_flush'
  * @psalm-type DiagnosticData = array{
  *     code: DiagnosticCode,

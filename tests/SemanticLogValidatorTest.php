@@ -422,6 +422,32 @@ JSON,
         $this->assertViolation('/orphan close log\[1\]: openId .being_final_open_1. names a record in this document: double close/');
     }
 
+    public function testOrphanCannotReferToALaterNestedRecord(): void
+    {
+        $this->writeLog([
+            'log' => [
+                $this->closeEntry(['openId' => 'being_final_open_2']),
+                $this->openEntry(['log' => [$this->openEntry(['id' => 'being_final_open_2'])]]),
+            ],
+        ]);
+
+        $this->assertViolation('/orphan close log\[0\]: openId .being_final_open_2. names a record in this document: double close/');
+    }
+
+    public function testIdsAndDiagnosticsAreLocalToOneDocument(): void
+    {
+        $validator = new SemanticLogValidator();
+        $this->writeLogWithDiagnosticEvent();
+        $first = $validator->validate($this->logFile, $this->schemaDirectory);
+        $this->assertNotEmpty($first->diagnostics);
+
+        $this->writeLog(['log' => [$this->openEntry(['close' => $this->closeEntry()])]]);
+        $second = $validator->validate($this->logFile, $this->schemaDirectory);
+        $this->assertSame([], $second->violations);
+        $this->assertSame([], $second->diagnostics);
+        $this->assertSame([], $second->warnings);
+    }
+
     public function testValidateWarnsOnInterruptedIntervalWithoutFailing(): void
     {
         $this->writeLog(['log' => [$this->openEntry()]]);

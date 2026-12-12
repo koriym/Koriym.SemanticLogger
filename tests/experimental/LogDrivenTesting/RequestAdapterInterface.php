@@ -17,7 +17,7 @@ interface RequestAdapterInterface
     /**
      * Execute the actual request using the provided context
      *
-     * @param array<string, mixed> $context Request context from the semantic log
+     * @param array<array-key, mixed> $context Request context from the semantic log
      *
      * @return mixed The actual result from the request execution
      */
