@@ -437,9 +437,25 @@ JSON,
     public function testIdsAndDiagnosticsAreLocalToOneDocument(): void
     {
         $validator = new SemanticLogValidator();
-        $this->writeLogWithDiagnosticEvent();
+        $this->writeLog([
+            'log' => [
+                $this->openEntry([
+                    'log' => [
+                        [
+                            'id' => 'semantic_logger_error_1',
+                            'type' => 'semantic_logger_error',
+                            'schemaUrl' => 'https://koriym.github.io/Koriym.SemanticLogger/schemas/semantic-logger-error.json',
+                            'context' => ['code' => 'close_without_open', 'message' => 'Close called without a matching open.', 'relatedId' => 'missing_open_1'],
+                        ],
+                        $this->closeEntry(['id' => 'being_final_open_1']),
+                    ],
+                ]),
+            ],
+        ]);
         $first = $validator->validate($this->logFile, $this->schemaDirectory);
+        $this->assertMatchesRegularExpression('/duplicate id .being_final_open_1./', implode("\n", $first->violations));
         $this->assertNotEmpty($first->diagnostics);
+        $this->assertNotEmpty($first->warnings);
 
         $this->writeLog(['log' => [$this->openEntry(['close' => $this->closeEntry()])]]);
         $second = $validator->validate($this->logFile, $this->schemaDirectory);
